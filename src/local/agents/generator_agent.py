@@ -464,6 +464,10 @@ class GeneratorAgent(BaseAgent):
         self._options["temperature"] = cfg.get("temperature", self._options.get("temperature", 1.0))
         self._options["top_p"] = cfg.get("top_p", self._options.get("top_p", 0.95))
         self._options["top_k"] = cfg.get("top_k", self._options.get("top_k", 64))
+        new_ollama_timeout = float(cfg.get("ollama_timeout", self._ollama_timeout))
+        if new_ollama_timeout != self._ollama_timeout:
+            self._ollama_timeout = new_ollama_timeout
+            self._ollama_client = None
         if "system_prompt" in cfg:
             self._system_prompt = cfg.get("system_prompt") or ""
 
