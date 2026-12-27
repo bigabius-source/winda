@@ -82,7 +82,7 @@ def _cmd_setup(models_only: bool = False, config_only: bool = False) -> None:
                 print("        Make sure Ollama is installed: https://ollama.com/download")
 
     print("[setup] Done. Run 'local2' to start.")
-    print("        For web search: run 'local2 searxng up' (requires Docker Desktop)")
+    print("        Google Search is the default provider; no Docker or API key is required.")
 
 
 def _cmd_searxng(action: str) -> None:
