@@ -264,6 +264,7 @@ class ConversationService:
         entry = self._sessions.get(session_id)
         if entry is not None:
             entry["token_count"] = count
+            self._revisions[session_id] = self._next_revision()
             self._save()
 
     @_synchronized
