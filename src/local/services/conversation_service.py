@@ -164,6 +164,7 @@ class ConversationService:
         if session_id not in self._sessions:
             if len(self._sessions) >= _MAX_SESSIONS:
                 evicted_session_id, _ = self._sessions.popitem(last=False)
+                self._revisions.pop(evicted_session_id, None)
                 self._biscuits.pop(evicted_session_id, None)
             self._sessions[session_id] = {
                 "messages": [],
