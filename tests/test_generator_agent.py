@@ -388,3 +388,55 @@ class TestDispatchResilience:
         agent = _make_agent()
         with patch.object(agent, "_dispatch", side_effect=RuntimeError("bad event")):
             agent._dispatch_safely(MagicMock(subject="config.reload"))
+
+
+class TestInterruptedGeneration:
+    def test_partial_stream_is_persisted_with_user_message(self):
+        agent = _make_agent()
+
+        def broken_stream(**kwargs):
+            first = MagicMock()
+            first.message.content = "partial answer"
+            first.message.thinking = None
+            first.message.tool_calls = None
+            yield first
+            raise RuntimeError("connection dropped")
+
+        with patch("ollama.chat", side_effect=broken_stream):
+            agent._handle_query(TestHandleQuery()._make_query_envelope("question", session_id="s-partial"))
+
+        history = agent._conv.get_history("s-partial")
+        assert history == [
+            {"role": "user", "content": "question"},
+            {"role": "assistant", "content": "partial answer"},
+        ]
+        assert agent._sm.state == GeneratorState.IDLE
+        response = next(
+            c.args[0] for c in agent._pub.publish.call_args_list
+            if c.args[0].subject == "response.generation"
+        )
+        assert response.error is True
+        assert response.answer == "partial answer"
+
+    def test_failure_before_first_token_still_preserves_user_prompt(self):
+        agent = _make_agent()
+        with patch("ollama.chat", side_effect=RuntimeError("connection refused")):
+            agent._handle_query(TestHandleQuery()._make_query_envelope("question", session_id="s-no-token"))
+
+        assert agent._conv.get_history("s-no-token") == [
+            {"role": "user", "content": "question"},
+        ]
+
+    def test_tool_dispatch_exception_is_saved_as_tool_result(self):
+        agent = _make_agent()
+        tc = [{"function": {"name": "lookup", "arguments": {}}}]
+        tool_response = _make_ollama_response("", tool_calls=tc)
+        final_response = _make_ollama_response("Recovered answer")
+        agent._tool_dispatcher.execute.side_effect = RuntimeError("tool crashed")
+        with patch("ollama.chat", side_effect=[tool_response, final_response]):
+            agent._handle_query(TestHandleQuery()._make_query_envelope("question", session_id="s-tool-error"))
+
+        history = agent._conv.get_history("s-tool-error")
+        assert [m["role"] for m in history] == ["user", "assistant", "tool", "assistant"]
+        assert "tool error" in history[2]["content"]
+        assert history[-1]["content"] == "Recovered answer"
