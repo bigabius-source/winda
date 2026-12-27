@@ -239,14 +239,14 @@ User config lives in `~/.local2/config/`. Defaults are written there by `local2 
 
 | File | Controls |
 |---|---|
-| `generator.yaml` | Models, context size, temperature, tool timeout, system prompt |
+| `generator.yaml` | Models, context size, temperature, tool timeout, Ollama timeout, thinking mode, system prompt |
 | `web_search.yaml` | Search provider (`noapi_google`, `searxng`, or `mock`), SearXNG URL, max results |
 | `web_fetch.yaml` | Max chars extracted, fetch timeout |
 | `critic.yaml` | Critic model, grading rubrics, grade timeout |
 | `memory.yaml` | ChromaDB path, collection, retrieval settings |
 | `search_memory.yaml` | Max results from memory search |
 | `semantic_scholar.yaml` | Max results, request timeout |
-| `documents.yaml` | Chunk size/overlap, RAG library collections |
+| `librarian.yaml` | Chunk size/overlap, RAG library collections, librarian model and prompts |
 | `personas.yaml` | Persona definitions (name, seed text) |
 | `location.yaml` | Optional static location override (skips live IP lookup) |
 | `bus.yaml` | ZMQ proxy ports |
