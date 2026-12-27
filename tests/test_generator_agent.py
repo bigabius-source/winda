@@ -189,7 +189,7 @@ class TestGenerate:
         agent = _make_agent()
         # thinking=None in model_dump() — raw_msg.get("thinking") returns None
         mock_resp = _make_ollama_response("42", thinking="")
-        with patch("ollama.chat", return_value=mock_resp):
+        with patch.object(agent._ollama_client, "chat", return_value=mock_resp):
             _, thinking, _, _ = agent._generate(
                 [{"role": "user", "content": "?"}], "corr-2"
             )
@@ -199,7 +199,7 @@ class TestGenerate:
         agent = _make_agent()
         agent._sm._state = GeneratorState.GENERATING
         mock_resp = _make_ollama_response("hello")
-        with patch("ollama.chat", return_value=mock_resp):
+        with patch.object(agent._ollama_client, "chat", return_value=mock_resp):
             agent._generate([{"role": "user", "content": "hi"}], "c")
         assert agent._sm.state == GeneratorState.GENERATING
 
@@ -223,7 +223,7 @@ class TestHandleQuery:
     def test_publishes_response_generation(self):
         agent = _make_agent()
         mock_resp = _make_ollama_response("4", thinking="trivial")
-        with patch("ollama.chat", return_value=mock_resp):
+        with patch.object(agent._ollama_client, "chat", return_value=mock_resp):
             agent._handle_query(self._make_query_envelope("what is 2+2?"))
 
         publish_calls = agent._pub.publish.call_args_list
@@ -234,7 +234,7 @@ class TestHandleQuery:
     def test_response_generation_payload(self):
         agent = _make_agent()
         mock_resp = _make_ollama_response("4", thinking="2+2=4")
-        with patch("ollama.chat", return_value=mock_resp):
+        with patch.object(agent._ollama_client, "chat", return_value=mock_resp):
             agent._handle_query(self._make_query_envelope("what is 2+2?"))
 
         rg_call = next(
@@ -249,7 +249,7 @@ class TestHandleQuery:
     def test_conversation_history_updated(self):
         agent = _make_agent()
         mock_resp = _make_ollama_response("Jane Austen")
-        with patch("ollama.chat", return_value=mock_resp):
+        with patch.object(agent._ollama_client, "chat", return_value=mock_resp):
             agent._handle_query(self._make_query_envelope(
                 "Who wrote Pride and Prejudice?", session_id="s-hist"
             ))
@@ -263,7 +263,7 @@ class TestHandleQuery:
         tc = [{"function": {"name": "web_search", "arguments": {"query": "Jane Austen"}}}]
         tool_resp = _make_ollama_response("", tool_calls=tc)
         final_resp = _make_ollama_response("Jane Austen was born in 1775.")
-        with patch("ollama.chat", side_effect=[tool_resp, final_resp]):
+        with patch.object(agent._ollama_client, "chat", side_effect=[tool_resp, final_resp]):
             with patch.object(agent._tool_dispatcher, "execute", return_value=("result: Jane Austen born 1775", False)):
                 agent._handle_query(self._make_query_envelope("When was Jane Austen born?", session_id="s-tool"))
         history = agent._conv.get_history("s-tool")
@@ -278,19 +278,19 @@ class TestHandleQuery:
     def test_state_machine_returns_to_idle(self):
         agent = _make_agent()
         mock_resp = _make_ollama_response("ok")
-        with patch("ollama.chat", return_value=mock_resp):
+        with patch.object(agent._ollama_client, "chat", return_value=mock_resp):
             agent._handle_query(self._make_query_envelope("hi"))
         assert agent._sm.state == GeneratorState.IDLE
 
     def test_error_resets_state_machine(self):
         agent = _make_agent()
-        with patch("ollama.chat", side_effect=RuntimeError("connection refused")):
+        with patch.object(agent._ollama_client, "chat", side_effect=RuntimeError("connection refused")):
             agent._handle_query(self._make_query_envelope("hi"))
         assert agent._sm.state == GeneratorState.IDLE
 
     def test_error_publishes_response_generation(self):
         agent = _make_agent()
-        with patch("ollama.chat", side_effect=RuntimeError("timeout")):
+        with patch.object(agent._ollama_client, "chat", side_effect=RuntimeError("timeout")):
             agent._handle_query(self._make_query_envelope("hi"))
         subjects = [c.args[0].subject for c in agent._pub.publish.call_args_list]
         assert "response.generation" in subjects
@@ -425,7 +425,7 @@ class TestInterruptedGeneration:
             yield first
             raise RuntimeError("connection dropped")
 
-        with patch("ollama.chat", side_effect=broken_stream):
+        with patch.object(agent._ollama_client, "chat", side_effect=broken_stream):
             agent._handle_query(TestHandleQuery()._make_query_envelope("question", session_id="s-partial"))
 
         history = agent._conv.get_history("s-partial")
@@ -443,7 +443,7 @@ class TestInterruptedGeneration:
 
     def test_failure_before_first_token_still_preserves_user_prompt(self):
         agent = _make_agent()
-        with patch("ollama.chat", side_effect=RuntimeError("connection refused")):
+        with patch.object(agent._ollama_client, "chat", side_effect=RuntimeError("connection refused")):
             agent._handle_query(TestHandleQuery()._make_query_envelope("question", session_id="s-no-token"))
 
         assert agent._conv.get_history("s-no-token") == [
@@ -456,7 +456,7 @@ class TestInterruptedGeneration:
         tool_response = _make_ollama_response("", tool_calls=tc)
         final_response = _make_ollama_response("Recovered answer")
         agent._tool_dispatcher.execute.side_effect = RuntimeError("tool crashed")
-        with patch("ollama.chat", side_effect=[tool_response, final_response]):
+        with patch.object(agent._ollama_client, "chat", side_effect=[tool_response, final_response]):
             agent._handle_query(TestHandleQuery()._make_query_envelope("question", session_id="s-tool-error"))
 
         history = agent._conv.get_history("s-tool-error")
