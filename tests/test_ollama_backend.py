@@ -55,3 +55,24 @@ def test_default_client_timeout_is_finite():
         backend._make_client()
 
     assert client.call_args.kwargs["timeout"] == 120
+
+
+def test_debug_flag_is_safe_when_system_config_is_missing():
+    from local.services.ollama_backend import _ollama_debug
+
+    with patch("local.config_loader.get_config", return_value=None):
+        assert _ollama_debug() is False
+
+
+def test_client_construction_does_not_silently_drop_timeout():
+    backend = OllamaBackend(model="test-model", timeout=17)
+
+    with patch("ollama.Client", side_effect=TypeError("unsupported timeout")) as client:
+        try:
+            backend._make_client()
+        except TypeError:
+            pass
+        else:
+            raise AssertionError("client construction should fail rather than drop the timeout")
+
+    client.assert_called_once_with(timeout=17)
