@@ -3,7 +3,7 @@ collection: "local_memory"
 chroma_path: ".chroma"
 embed_model: "nomic-embed-text"
 n_results: 5
-model: "gemma4:e4b-mlx"    # used by MemoryAgent for intent/entity classification and summarization
+model: "gemma4:e4b"    # used by MemoryAgent for intent/entity classification and summarization
 
 ingest:
   dedup_threshold: 0.90    # cosine similarity above which an existing engram is merged rather than accumulated
