@@ -32,13 +32,13 @@ async def _search_google_async(query: str, max_results: int, timeout: float) -> 
 
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(headless=True)
-        context_kwargs = {"locale": "en-US", "viewport": {"width": 1280, "height": 900}}
-        if cookie_path.is_file():
-            context_kwargs["storage_state"] = str(cookie_path)
-        context = await browser.new_context(**context_kwargs)
-        page = await context.new_page()
-
+        context = None
         try:
+            context_kwargs = {"locale": "en-US", "viewport": {"width": 1280, "height": 900}}
+            if cookie_path.is_file():
+                context_kwargs["storage_state"] = str(cookie_path)
+            context = await browser.new_context(**context_kwargs)
+            page = await context.new_page()
             await page.goto(
                 search_url,
                 wait_until="domcontentloaded",
@@ -122,10 +122,11 @@ async def _search_google_async(query: str, max_results: int, timeout: float) -> 
                 )
             raise
         finally:
-            try:
-                await context.storage_state(path=str(cookie_path))
-            except Exception:
-                logger.debug("Could not persist Google browser state", exc_info=True)
+            if context is not None:
+                try:
+                    await context.storage_state(path=str(cookie_path))
+                except Exception:
+                    logger.debug("Could not persist Google browser state", exc_info=True)
             await browser.close()
 
 
@@ -134,7 +135,8 @@ def google_search(query: str, max_results: int = 5, timeout: float = 30) -> str:
     query = query.strip()
     if not query:
         return "Search query is empty."
-    coroutine_args = (query, max(1, min(int(max_results), 10)), timeout)
+    safe_timeout = max(1.0, float(timeout))
+    coroutine_args = (query, max(1, min(int(max_results), 10)), safe_timeout)
     try:
         asyncio.get_running_loop()
     except RuntimeError:
