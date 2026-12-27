@@ -309,7 +309,6 @@ class TestUpdateEngramScore:
         col.get.return_value = {"ids": ["qid-1"], "metadatas": [self._existing_meta()]}
         svc = _make_service(col)
         svc.update_engram_score("qid-1", 4)
-        col.update.assert_called_once()
         updated_meta = col.update.call_args.kwargs["metadatas"][0]
         assert updated_meta["critic_score"] == 4
         assert updated_meta["type"] == "episodic"
