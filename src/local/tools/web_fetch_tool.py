@@ -101,6 +101,7 @@ class WebFetchTool(BaseTool):
                 timeout=self._timeout,
                 headers={"User-Agent": _USER_AGENT},
                 follow_redirects=False,
+                trust_env=False,
             )
             if response.status_code not in (301, 302, 303, 307, 308):
                 response.raise_for_status()
