@@ -99,6 +99,28 @@ class TestIngestSearch:
         assert n1 == n2
         assert self.svc.count() == n1
 
+    def test_reingesting_shorter_source_removes_stale_tail_chunks(self):
+        with self._e1:
+            long_count = self.svc.ingest_text("x" * 350, "shrinking.txt", "mba")
+            short_count = self.svc.ingest_text("short", "shrinking.txt", "mba")
+        stored = self.svc._chroma_col.get(
+            where={"source_file": "shrinking.txt"}, include=["metadatas"]
+        )
+        assert long_count > 1
+        assert short_count == 1
+        assert len(stored["ids"]) == 1
+        assert stored["metadatas"][0]["chunk_index"] == 0
+
+    def test_reingesting_empty_source_removes_previous_chunks(self):
+        with self._e1:
+            self.svc.ingest_text("x" * 350, "emptying.txt", "mba")
+            count = self.svc.ingest_text("", "emptying.txt", "mba")
+        stored = self.svc._chroma_col.get(
+            where={"source_file": "emptying.txt"}, include=["metadatas"]
+        )
+        assert count == 0
+        assert stored["ids"] == []
+
     def test_search_returns_results(self):
         with self._e1, self._e2:
             self.svc.ingest_text("The quick brown fox", "fox.txt", "mba")
