@@ -33,6 +33,7 @@ async def _search_google_async(query: str, max_results: int, timeout: float) -> 
     async with async_playwright() as playwright:
         browser = await playwright.chromium.launch(headless=True)
         context = None
+        page = None
         try:
             context_kwargs = {"locale": "en-US", "viewport": {"width": 1280, "height": 900}}
             if cookie_path.is_file():
@@ -115,7 +116,7 @@ async def _search_google_async(query: str, max_results: int, timeout: float) -> 
 
         except Exception as exc:
             logger.warning("Google search failed for %r: %s", query, exc)
-            if "/sorry/" in page.url:
+            if page is not None and "/sorry/" in page.url:
                 return (
                     "Google blocked this automated search with a CAPTCHA or "
                     "rate limit. Try again later; no results were retrieved."
