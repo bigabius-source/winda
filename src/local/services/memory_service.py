@@ -68,6 +68,45 @@ class MemoryService:
         name = collection_name or cfg.get("collection", "local_memory")
         self._client = chromadb.PersistentClient(path=path)
         self._collection = self._client.get_or_create_collection(name=name)
+        self._migrate_legacy_episodic_user_ids()
+
+    def _migrate_legacy_episodic_user_ids(self) -> None:
+        """Assign unscoped legacy memories to the sole historical owner."""
+        offset = 0
+        batch_size = 500
+        try:
+            while True:
+                batch = self._collection.get(
+                    where={"type": "episodic"},
+                    include=["metadatas"],
+                    limit=batch_size,
+                    offset=offset,
+                )
+                ids = batch.get("ids") or []
+                metadatas = batch.get("metadatas") or []
+                if not ids:
+                    break
+                update_ids = []
+                update_metadatas = []
+                for item_id, metadata in zip(ids, metadatas):
+                    updated = dict(metadata or {})
+                    if not updated.get("user_id"):
+                        updated["user_id"] = "default"
+                        update_ids.append(item_id)
+                        update_metadatas.append(updated)
+                if update_ids:
+                    self._collection.update(ids=update_ids, metadatas=update_metadatas)
+                    logger.info(
+                        "MemoryService: migrated %d legacy episodic memories to default user",
+                        len(update_ids),
+                    )
+                offset += len(ids)
+                if len(ids) < batch_size:
+                    break
+        except Exception as exc:
+            # Keep memory service available even if a particular Chroma version
+            # cannot perform the best-effort legacy metadata migration.
+            logger.warning("MemoryService: legacy user-id migration skipped: %s", exc)
 
     # ------------------------------------------------------------------
     # Topic store — exact lookup by deterministic ID
@@ -133,7 +172,7 @@ class MemoryService:
             entities = metadata.get("entities", [])
             respondent_id = metadata.get("respondent_id", "A")
             session_id = metadata.get("session_id", "")
-            user_id = metadata.get("user_id", "")
+            user_id = metadata.get("user_id") or "default"
             if intent:
                 meta["intent"] = intent
             if entities:
@@ -142,8 +181,7 @@ class MemoryService:
             if session_id:
                 meta["session_id"] = session_id
             # Pre-existing engrams without user_id won't match filtered queries — desired behavior.
-            if user_id:
-                meta["user_id"] = user_id
+            meta["user_id"] = user_id
             thinking = metadata.get("thinking", "")
             if thinking:
                 meta["thinking"] = thinking
@@ -160,7 +198,7 @@ class MemoryService:
         self,
         query: str,
         n: Optional[int] = None,
-        user_id: Optional[str] = None,
+        user_id: str = "default",
     ) -> list[dict[str, Any]]:
         """Return the top-n most relevant episodic engrams by meaning.
 
@@ -175,8 +213,8 @@ class MemoryService:
             query: Natural-language search text; embedded with the
                 ``"search_query:"`` nomic prefix.
             n: Max results to return. Defaults to ``config n_results``.
-            user_id: When provided, restricts results to engrams owned by this
-                user. Omit (or pass None/empty) for unfiltered search.
+            user_id: Restrict results to engrams owned by this user. Defaults
+                to the sole local user; unfiltered cross-user search is not implicit.
 
         Returns:
             List of dicts with keys ``content``, ``metadata``, ``score``,
@@ -185,8 +223,12 @@ class MemoryService:
         n = n or self._n_results
         fetch_n = n * 3
         query_embedding = self._embed_query(query)
-        where_clause: dict = {"type": "episodic"} if not user_id else {
-            "$and": [{"type": {"$eq": "episodic"}}, {"user_id": {"$eq": user_id}}]
+        effective_user_id = user_id or "default"
+        where_clause: dict = {
+            "$and": [
+                {"type": {"$eq": "episodic"}},
+                {"user_id": {"$eq": effective_user_id}},
+            ]
         }
         try:
             result = self._collection.query(
