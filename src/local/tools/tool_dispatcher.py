@@ -43,6 +43,7 @@ class ToolDispatcher(Participant):
         args: dict,
         correlation_id: str,
         schemas: list,
+        user_id: str = "default",
     ) -> tuple[str, bool]:
         """Dispatch a tool call and block for the result.
 
@@ -65,6 +66,7 @@ class ToolDispatcher(Participant):
             ToolCall(tool=name, args=args, correlation_id=correlation_id),
             sender_id=self.id,
             correlation_id=correlation_id,
+            user_id=user_id,
         )
         deadline = time.monotonic() + self._tool_timeout
         while time.monotonic() < deadline:
