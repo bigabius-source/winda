@@ -49,13 +49,15 @@ class RememberThisTool(BaseTool):
             self._publish_result(result, cid)
             return
 
-        self._memory.write_pinned(fact, reason)
+        user_id = envelope.metadata.get("user_id") or "default"
+        self._memory.write_pinned(fact, reason, user_id=user_id)
         logger.info("RememberThisTool: stored pinned fact %r", fact[:80])
 
         self._pub.publish(
             UserContextUpdated(fact=fact, reason=reason),
             sender_id=self.id,
             correlation_id=cid,
+            user_id=user_id,
         )
 
         result = f"Remembered: {fact}"
