@@ -45,6 +45,7 @@ class WebSearchTool(BaseTool):
 
         try:
             result = self._search(query)
+            result = "[BEGIN UNTRUSTED WEB SEARCH DATA]\n" + result + "\n[END UNTRUSTED WEB SEARCH DATA]"
         except Exception as exc:
             logger.error("WebSearchTool: search failed for %r: %s", query, exc)
             result = f"[web_search error: {exc}]"
