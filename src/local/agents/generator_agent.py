@@ -86,7 +86,6 @@ class GeneratorAgent(BaseAgent):
         self._instance_id: str = sys_cfg.get("instance_id") or socket.gethostname()
         self._token_count: int = 0
         self._active_persona: dict[str, str] = {}   # session_id -> active persona mode
-        self._user_context: list[dict] = []         # [{fact, reason}] — bootstrapped from pinned store
         self._last_critique: dict[str, dict] = {}   # session_id -> {score, feedback, rubric_name}
         self._critique_inject_min_score: int = cfg.get("critique_inject_min_score", 5)
         self._capsule_feedback_chars: int = cfg.get("capsule_feedback_chars", 300)
@@ -105,8 +104,6 @@ class GeneratorAgent(BaseAgent):
             self._model, self._options["num_ctx"], self._options["temperature"],
         )
         self._request_schemas()
-        self._pub.publish(UserContextRequest(), sender_id=self.id)
-        time.sleep(0.5)  # startup window: let tool schema and user.context responses queue up
         self._publish_status()
         while True:
             try:
@@ -124,14 +121,6 @@ class GeneratorAgent(BaseAgent):
                 logger.error("GeneratorAgent: unhandled error: %s", exc, exc_info=True)
                 if self._sm.state != GeneratorState.IDLE:
                     self._sm.reset()
-        elif envelope.subject == USER_CONTEXT:
-            msg = UserContext.from_envelope(envelope)
-            self._user_context = msg.facts
-            logger.info("GeneratorAgent: bootstrapped %d pinned facts", len(self._user_context))
-        elif envelope.subject == USER_CONTEXT_UPDATED:
-            msg = UserContextUpdated.from_envelope(envelope)
-            self._user_context.append({"fact": msg.fact, "reason": msg.reason})
-            logger.info("GeneratorAgent: added pinned fact %r", msg.fact[:60])
         elif envelope.subject == TOOL_SCHEMA:
             self._register_tool_schema(envelope.payload.get("schema", {}))
         elif envelope.subject == CRITIQUE:
@@ -165,9 +154,9 @@ class GeneratorAgent(BaseAgent):
 
         self._conv.write_context_biscuit(query_id, {
             "capsules": capsules if not native else [],
-            "pinned_facts": list(self._user_context) if not native else [],
+            "pinned_facts": msg.pinned_facts if not native else [],
         }, session_id=session_id or "")
-        messages = self._build_messages(query, session_id, attachments, capsules=capsules, native=native)
+        messages = self._build_messages(query, session_id, attachments, capsules=capsules, native=native, pinned_facts=msg.pinned_facts)
         initial_len = len(messages)
         self._do_transition(GeneratorAction.START_GENERATION)
 
@@ -214,7 +203,7 @@ class GeneratorAgent(BaseAgent):
                 tool_calls=tool_call_log, session_id=session_id or "",
                 query_id=query_id, prompt_tokens=prompt_tokens, model=active_model,
                 capsules=capsules, candidates=candidates,
-                pinned_facts=list(self._user_context),
+                pinned_facts=msg.pinned_facts if not native else [],
                 user_id=user_id,
             ),
             sender_id=self.id, correlation_id=correlation_id, session_id=session_id or "", user_id=user_id,
@@ -237,6 +226,7 @@ class GeneratorAgent(BaseAgent):
         attachments: list[dict] | None = None,
         capsules: list | None = None,
         native: bool = False,
+        pinned_facts: list[dict] | None = None,
     ) -> list[dict]:
         """Build the messages array for ``ollama.chat()`` from history + new query.
 
@@ -263,8 +253,8 @@ class GeneratorAgent(BaseAgent):
             active_persona = self._active_persona.get(session_id or "")
             persona_clause = f" Your current persona is {active_persona}." if active_persona else ""
             system_text = self._system_prompt.replace("{persona_clause}", persona_clause)
-            if self._user_context:
-                facts_text = "\n".join(f"- {f['fact']}" for f in self._user_context)
+            if pinned_facts:
+                facts_text = "\n".join(f"- {f['fact']}" for f in pinned_facts if f.get("fact"))
                 system_text += f"\n\n[Things to always remember about the user:]\n{facts_text}"
             if capsules:
                 lines = []
