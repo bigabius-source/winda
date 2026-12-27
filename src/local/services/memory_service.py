@@ -166,13 +166,13 @@ class MemoryService:
             "type": "episodic",
             "query": query[:500],
             "timestamp": time.time(),
+            "user_id": (metadata or {}).get("user_id") or "default",
         }
         if metadata:
             intent = metadata.get("intent", "")
             entities = metadata.get("entities", [])
             respondent_id = metadata.get("respondent_id", "A")
             session_id = metadata.get("session_id", "")
-            user_id = metadata.get("user_id") or "default"
             if intent:
                 meta["intent"] = intent
             if entities:
@@ -180,11 +180,9 @@ class MemoryService:
             meta["respondent_id"] = respondent_id
             if session_id:
                 meta["session_id"] = session_id
-            # Pre-existing engrams without user_id won't match filtered queries — desired behavior.
-            meta["user_id"] = user_id
             thinking = metadata.get("thinking", "")
             if thinking:
-                meta["thinking"] = thinking
+                meta["thinking"] = str(thinking)[:4000]
         self._collection.add(
             ids=[doc_id],
             documents=[content],
