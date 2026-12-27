@@ -36,3 +36,22 @@ def get_defaults_dir() -> Path:
         Absolute path to ``src/local/defaults/`` inside the installed package.
     """
     return Path(__file__).resolve().parent / "defaults"
+
+
+def resolve_chroma_path(configured_path: str | os.PathLike) -> Path:
+    """Resolve a Chroma path without moving an existing legacy database.
+
+    Relative paths historically resolved against the process working directory.
+    Keep using that location when it already exists; for a fresh install, place
+    the database under the user data directory so launches from different
+    working directories share one stable store.
+    """
+    candidate = Path(configured_path).expanduser()
+    if candidate.is_absolute():
+        return candidate
+
+    legacy_path = (Path.cwd() / candidate).resolve()
+    if legacy_path.exists():
+        return legacy_path
+
+    return (get_data_dir() / candidate).resolve()
