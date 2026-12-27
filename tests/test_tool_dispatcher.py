@@ -84,3 +84,28 @@ def test_each_tool_invocation_publishes_a_new_call_id(monkeypatch):
     ids = [kwargs["correlation_id"] for _, kwargs in dispatcher._pub.calls]
     assert len(ids) == 2
     assert ids[0] != ids[1]
+
+
+def test_normalize_preserves_exact_registered_name():
+    dispatcher = ToolDispatcher.__new__(ToolDispatcher)
+    schemas = _schemas_for_normalization()
+    assert dispatcher._normalize("web_search", schemas) == "web_search"
+
+
+def test_normalize_uses_explicit_alias():
+    dispatcher = ToolDispatcher.__new__(ToolDispatcher)
+    assert dispatcher._normalize("google_search", _schemas_for_normalization()) == "web_search"
+
+
+def test_normalize_does_not_guess_from_substrings():
+    dispatcher = ToolDispatcher.__new__(ToolDispatcher)
+    schemas = _schemas_for_normalization()
+    assert dispatcher._normalize("web", schemas) == "web"
+    assert dispatcher._normalize("search", schemas) == "search"
+
+
+def _schemas_for_normalization():
+    return [
+        {"function": {"name": "web_search"}},
+        {"function": {"name": "web_fetch"}},
+    ]
