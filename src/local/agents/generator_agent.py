@@ -286,7 +286,7 @@ class GeneratorAgent(BaseAgent):
             messages.append({"role": "system", "content": system_text})
         messages.extend(history)
 
-        max_chars: int = get_config("generator")["max_attachment_chars"]
+        max_chars: int = int(get_config("generator").get("max_attachment_chars", 8000))
         content_parts: list[str] = []
         image_b64s: list[str] = []
         for att in (attachments or []):
