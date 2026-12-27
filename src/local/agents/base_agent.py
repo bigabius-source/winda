@@ -37,7 +37,20 @@ class BaseAgent(Participant):
             except Exception as exc:
                 logger.error("%s: receive error: %s", self.__class__.__name__, exc)
                 continue
+            self._dispatch_safely(envelope)
+
+    def _dispatch_safely(self, envelope: MessageEnvelope) -> None:
+        """Keep one malformed event from terminating the agent receive loop."""
+        try:
             self._dispatch(envelope)
+        except Exception as exc:
+            logger.error(
+                "%s: dispatch error for %s: %s",
+                self.__class__.__name__,
+                getattr(envelope, "subject", "<unknown>"),
+                exc,
+                exc_info=True,
+            )
 
     @abstractmethod
     def _dispatch(self, envelope: MessageEnvelope) -> None:
