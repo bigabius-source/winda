@@ -70,46 +70,47 @@ class MemoryService:
         self._collection = self._client.get_or_create_collection(name=name)
         self._migrate_legacy_user_ids()
 
-    def _migrate_legacy_episodic_user_ids(self) -> None:
-        """Assign unscoped legacy memories to the sole historical owner."""
-        offset = 0
+    def _migrate_legacy_user_ids(self) -> None:
+        """Assign unscoped legacy memories and pinned facts to the sole local user."""
         batch_size = 500
-        try:
-            while True:
-                batch = self._collection.get(
-                    where={"type": "episodic"},
-                    include=["metadatas"],
-                    limit=batch_size,
-                    offset=offset,
-                )
-                ids = batch.get("ids")
-                metadatas = batch.get("metadatas")
-                if not isinstance(ids, list) or not ids:
-                    break
-                if not isinstance(metadatas, list):
-                    metadatas = [None] * len(ids)
-                    break
-                update_ids = []
-                update_metadatas = []
-                for item_id, metadata in zip(ids, metadatas):
-                    updated = dict(metadata or {})
-                    if not updated.get("user_id"):
-                        updated["user_id"] = "default"
-                        update_ids.append(item_id)
-                        update_metadatas.append(updated)
-                if update_ids:
-                    self._collection.update(ids=update_ids, metadatas=update_metadatas)
-                    logger.info(
-                        "MemoryService: migrated %d legacy episodic memories to default user",
-                        len(update_ids),
+        for memory_type in ("episodic", "pinned"):
+            offset = 0
+            try:
+                while True:
+                    batch = self._collection.get(
+                        where={"type": memory_type},
+                        include=["metadatas"],
+                        limit=batch_size,
+                        offset=offset,
                     )
-                offset += len(ids)
-                if len(ids) < batch_size:
-                    break
-        except Exception as exc:
-            # Keep memory service available even if a particular Chroma version
-            # cannot perform the best-effort legacy metadata migration.
-            logger.warning("MemoryService: legacy user-id migration skipped: %s", exc)
+                    ids = batch.get("ids")
+                    metadatas = batch.get("metadatas")
+                    if not isinstance(ids, list) or not ids:
+                        break
+                    if not isinstance(metadatas, list):
+                        metadatas = [None] * len(ids)
+                    update_ids = []
+                    update_metadatas = []
+                    for item_id, metadata in zip(ids, metadatas):
+                        updated = dict(metadata or {})
+                        if updated.get("type") == memory_type and not updated.get("user_id"):
+                            updated["user_id"] = "default"
+                            update_ids.append(item_id)
+                            update_metadatas.append(updated)
+                    if update_ids:
+                        self._collection.update(ids=update_ids, metadatas=update_metadatas)
+                        logger.info(
+                            "MemoryService: migrated %d legacy %s records to default user",
+                            len(update_ids), memory_type,
+                        )
+                    offset += len(ids)
+                    if len(ids) < batch_size:
+                        break
+            except Exception as exc:
+                logger.warning(
+                    "MemoryService: legacy %s user-id migration skipped: %s",
+                    memory_type, exc,
+                )
 
     # ------------------------------------------------------------------
     # Topic store — exact lookup by deterministic ID
