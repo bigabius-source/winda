@@ -1,0 +1,51 @@
+id: memory_agent
+collection: "local_memory"
+chroma_path: ".chroma"
+embed_model: "nomic-embed-text"
+n_results: 5
+model: "gemma4:e4b-mlx"    # used by MemoryAgent for intent/entity classification and summarization
+
+ingest:
+  dedup_threshold: 0.90    # cosine similarity above which an existing engram is merged rather than accumulated
+
+retrieval:
+  min_similarity: 0.85     # cosine similarity threshold; converted to distance (1 - sim) at query time
+  max_results: 7           # cap on injected summaries; 0.85+ typically yields 0-3 in practice
+
+summarize_prompt: |
+  Summarize what was established in this exchange in 2-4 sentences.
+  Capture: what was asked, key facts or conclusions reached, any preferences or decisions stated.
+  Be terse. Output only the summary — no preamble, no 'Here is a summary:'.
+
+  Q: {query}
+  A: {answer}
+
+merge_prompt: |
+  You are merging two similar memory entries into one compact summary.
+
+  Existing memory:
+  {old_content}
+
+  New exchange:
+  Q: {query}
+  A: {answer}
+
+  Write a merged summary in 2-4 sentences. Preserve all unique facts. Drop redundant content.
+  Output only the merged summary — no preamble.
+
+classify_prompt: |
+  Classify this Q&A pair and extract named entities. Output JSON only, no explanation:
+  {{"intent": "fact|explanation|comparison|procedure", "entities": ["entity1"]}}
+
+  Rules for intent:
+  - fact: single specific value (name, date, price, setting, preference)
+  - explanation: how or why something works
+  - comparison: two or more things compared side by side
+  - procedure: step-by-step instructions or commands
+
+  Rules for entities:
+  - Extract proper nouns: people, tools, technologies, projects, places
+  - Return [] if none apply
+
+  Q: {query}
+  A: {answer}
