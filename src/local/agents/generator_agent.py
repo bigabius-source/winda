@@ -108,7 +108,7 @@ class GeneratorAgent(BaseAgent):
             except Exception as exc:
                 logger.error("GeneratorAgent: receive error: %s", exc)
                 continue
-            self._dispatch(envelope)
+            self._dispatch_safely(envelope)
 
     def _dispatch(self, envelope: MessageEnvelope) -> None:
         if envelope.subject == MEMORY_CONTEXT:
