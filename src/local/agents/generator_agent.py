@@ -167,10 +167,20 @@ class GeneratorAgent(BaseAgent):
             )
         except Exception as exc:
             logger.error("GeneratorAgent: generation failed: %s", exc, exc_info=True)
+            # Keep the user's prompt and any text already streamed to the UI.
+            # _generate appends a partial assistant message before propagating
+            # a streaming exception; clean_for_history strips internal thinking.
+            failed_turn = [clean_for_history(m) for m in messages[initial_len - 1:]]
+            if failed_turn:
+                self._conv.append_messages(session_id, failed_turn, user_id=user_id)
+            partial_answer = next(
+                (m.get("content", "") for m in reversed(failed_turn) if m.get("role") == "assistant"),
+                "",
+            )
             self._do_transition(GeneratorAction.FAIL)
             self._pub.publish(
                 ResponseGeneration(
-                    query=query, answer=f"[generation error: {exc}]",
+                    query=query, answer=partial_answer,
                     thinking="", tool_calls=[], session_id=session_id or "",
                     query_id=query_id, error=True, model=active_model,
                     user_id=user_id,
@@ -347,36 +357,42 @@ class GeneratorAgent(BaseAgent):
                 call_messages = messages + [{"role": "assistant", "content": self._post_tool_prefill}]
 
             active_schemas = tool_schemas if tool_schemas is not None else self._tool_schemas
-            for chunk in ollama.chat(
-                model=model or self._model,
-                messages=call_messages,
-                tools=active_schemas or None,
-                think=True,
-                stream=True,
-                options=self._options,
-            ):
-                last_chunk = chunk
-                if chunk.message.thinking:
-                    iter_thinking += chunk.message.thinking
-                    accumulated_thinking += chunk.message.thinking
-                    self._pub.publish(
-                        GenerationThinking(
-                            chunk=chunk.message.thinking,
-                            session_id=session_id or "", query_id=query_id,
-                        ),
-                        sender_id=self.id, correlation_id=correlation_id, session_id=session_id or "",
-                    )
-                if chunk.message.content:
-                    iter_content += chunk.message.content
-                    self._pub.publish(
-                        GenerationToken(
-                            chunk=chunk.message.content,
-                            session_id=session_id or "", query_id=query_id,
-                        ),
-                        sender_id=self.id, correlation_id=correlation_id, session_id=session_id or "",
-                    )
-                if chunk.message.tool_calls:
-                    iter_tool_calls = chunk.message.tool_calls
+            try:
+                for chunk in ollama.chat(
+                    model=model or self._model,
+                    messages=call_messages,
+                    tools=active_schemas or None,
+                    think=True,
+                    stream=True,
+                    options=self._options,
+                ):
+                    last_chunk = chunk
+                    if chunk.message.thinking:
+                        iter_thinking += chunk.message.thinking
+                        accumulated_thinking += chunk.message.thinking
+                        self._pub.publish(
+                            GenerationThinking(
+                                chunk=chunk.message.thinking,
+                                session_id=session_id or "", query_id=query_id,
+                            ),
+                            sender_id=self.id, correlation_id=correlation_id, session_id=session_id or "",
+                        )
+                    if chunk.message.content:
+                        iter_content += chunk.message.content
+                        self._pub.publish(
+                            GenerationToken(
+                                chunk=chunk.message.content,
+                                session_id=session_id or "", query_id=query_id,
+                            ),
+                            sender_id=self.id, correlation_id=correlation_id, session_id=session_id or "",
+                        )
+                    if chunk.message.tool_calls:
+                        iter_tool_calls = chunk.message.tool_calls
+            except Exception:
+                # Preserve only completed text, never an incomplete tool call.
+                if iter_content:
+                    messages.append(make_assistant_msg(iter_content, None, None))
+                raise
 
             if last_chunk is not None:
                 prompt_tokens = getattr(last_chunk, "prompt_eval_count", 0) or 0
@@ -392,9 +408,15 @@ class GeneratorAgent(BaseAgent):
                 call = OllamaToolCall.from_any(tc)
                 self._do_transition(GeneratorAction.DISPATCH_TOOL)
                 self._do_transition(GeneratorAction.AWAIT_RESULT)
-                result, timed_out = self._tool_dispatcher.execute(
-                    call.name, call.arguments, correlation_id, self._tool_schemas, user_id=user_id
-                )
+                try:
+                    result, timed_out = self._tool_dispatcher.execute(
+                        call.name, call.arguments, correlation_id, self._tool_schemas, user_id=user_id
+                    )
+                except Exception as exc:
+                    # Complete the tool-call pair with an explicit error result;
+                    # the model can then recover instead of leaving orphaned calls.
+                    logger.exception("GeneratorAgent: tool %s failed", call.name)
+                    result, timed_out = f"[tool error: {exc}]", False
                 if timed_out:
                     self._do_transition(GeneratorAction.TOOL_TIMEOUT)
                 else:
