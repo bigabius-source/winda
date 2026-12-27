@@ -5,8 +5,9 @@ generation via the /api/chat endpoint. GeneratorAgent does NOT use this —
 it calls ollama.chat() directly to retain the raw response["message"] dict
 for conversation history appending and tool call inspection.
 
-Contract: chat() NEVER raises. Returns empty string on any failure so callers
-apply their own policy.
+Contract: chat() NEVER raises ordinary exceptions. Returns empty string on
+request failures so callers apply their own policy. Process-control
+exceptions (KeyboardInterrupt, SystemExit) are allowed to propagate.
 """
 
 from __future__ import annotations
@@ -54,12 +55,8 @@ class OllamaBackend:
     ) -> tuple[str, str]:
         """Call ollama /api/chat and return (response_text, thinking_text).
 
-        Both strings are empty on failure — never raises.
-
-        Args:
-            messages: Ollama chat messages array.
-            think:    Request extended thinking tokens.
-            options:  Extra ollama options dict (e.g. {"num_ctx": 32000}).
+        Both strings are empty on ordinary request failure — never raises
+        ordinary exceptions. KeyboardInterrupt and SystemExit propagate.
         """
         try:
             client = self._make_client()
@@ -85,7 +82,7 @@ class OllamaBackend:
             response = client.chat(**chat_kwargs)
             if _ollama_debug():
                 print(f"[ollama.chat OK] elapsed={_time.time()-_t0:.1f}s agent={self._agent_name}")
-        except BaseException as exc:
+        except Exception as exc:
             if _ollama_debug():
                 print(f"[ollama.chat FAIL] elapsed={_time.time()-_t0:.1f}s agent={self._agent_name} error={exc}")
             logger.warning("OllamaBackend: chat failed for model=%s: %s", self.model, exc)
