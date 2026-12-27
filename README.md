@@ -38,7 +38,7 @@ analyses, and results are not included in this public repository.
 
 **Full observability.** Thinking tokens, tool calls, memory retrievals, state machine transitions, and token counts are first-class visible artifacts in the UI — not stripped or discarded.
 
-**Private web search.** SearXNG runs locally in Docker. Searches are not logged or tracked by any third party.
+**Google web search.** The default provider uses local Playwright Chromium to read Google results without an API key. SearXNG remains available as an optional alternative.
 
 ---
 
