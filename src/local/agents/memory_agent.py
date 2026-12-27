@@ -109,9 +109,12 @@ class MemoryAgent(BaseAgent):
 
         capsules: list = []
         candidates: list = []
+        pinned_facts: list = []
         self._do_transition(MemoryAgentAction.START_RETRIEVE)
         try:
             filter_user = user_id or "default"
+            if not msg.native:
+                pinned_facts = self._memory.list_pinned(user_id=filter_user)
             all_results = self._memory.search_episodic(query, n=self._max_results, user_id=filter_user)
             above = [c for c in all_results if c["score"] >= self._min_similarity]
             candidates = [c for c in all_results if c["score"] < self._min_similarity]
@@ -135,6 +138,7 @@ class MemoryAgent(BaseAgent):
                 capsules=capsules,
                 candidates=candidates,
                 attachments=msg.attachments,
+                pinned_facts=pinned_facts,
                 user_id=user_id,
                 native=msg.native,
             ),
