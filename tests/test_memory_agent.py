@@ -256,3 +256,28 @@ class TestPinnedFactsRelay:
         memory.list_pinned.assert_not_called()
         published = agent._pub.publish.call_args.args[0]
         assert published.pinned_facts == []
+
+
+class TestMemoryContextPinnedFactsParsing:
+    def test_from_envelope_preserves_user_scoped_pinned_facts(self):
+        from local.protocol.messages import MemoryContext
+        from local.protocol.envelope import MessageEnvelope
+
+        envelope = MessageEnvelope.create(
+            message_type="memory_context",
+            subject="memory.context",
+            sender_id="memory-agent",
+            payload={
+                "query": "hello",
+                "session_id": "s1",
+                "query_id": "q1",
+                "capsules": [],
+                "pinned_facts": [{"fact": "private", "reason": ""}],
+                "user_id": "alice",
+            },
+            correlation_id="q1",
+            metadata={"user_id": "alice"},
+        )
+        message = MemoryContext.from_envelope(envelope)
+        assert message.user_id == "alice"
+        assert message.pinned_facts == [{"fact": "private", "reason": ""}]
