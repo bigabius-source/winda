@@ -21,6 +21,7 @@ import chromadb
 import ollama
 
 from local.config_loader import get_config
+from local.data_dir import resolve_chroma_path
 
 logger = logging.getLogger(__name__)
 
@@ -80,7 +81,7 @@ class DocumentService:
         self._chunk_size = cfg.get("chunk_size", 1500)
         self._chunk_overlap = cfg.get("chunk_overlap", 200)
         self._n_results = cfg.get("n_results", 5)
-        path = chroma_path or cfg.get("chroma_path", ".chroma")
+        path = resolve_chroma_path(chroma_path or cfg.get("chroma_path", ".chroma"))
         name = collection_name or cfg.get("collection", "collective.documents")
         self._client = chromadb.PersistentClient(path=path)
         self._chroma_col = self._client.get_or_create_collection(name=name)
