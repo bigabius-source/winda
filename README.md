@@ -46,7 +46,7 @@ analyses, and results are not included in this public repository.
 
 | Feature | Notes |
 |---|---|
-| Web search + fetch | SearXNG (self-hosted, no API key); Gemma fetches URLs selectively |
+| Web search + fetch | Google via local Playwright Chromium (no API key); optional SearXNG; Gemma fetches URLs selectively |
 | Episodic memory | Auto-ingested per turn; critic-scored; score-weighted retrieval |
 | Pinned user facts | `remember_this` stores persistent facts always injected into context |
 | Document library (RAG) | Multi-collection ChromaDB; routed through an LLM-powered LibraryAgentTool |
