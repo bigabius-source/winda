@@ -100,7 +100,7 @@ class ModelService(BaseService):
         cmp_cfg = get_config("compaction") or {}
         tail_turns: int = cmp_cfg["tail_turns"]
 
-        history = self._conv.get_history(session_id)
+        history, history_revision = self._conv.get_history_snapshot(session_id)
         tokens_before = self._conv.get_token_count(session_id)
 
         if not history:
@@ -148,8 +148,22 @@ class ModelService(BaseService):
         total_chars = sum(len(m.get("content") or "") for m in new_messages)
         tokens_estimated_after = total_chars // 4
 
-        self._conv.replace_messages(session_id, new_messages)
-        self._conv.set_token_count(session_id, tokens_estimated_after)
+        if not self._conv.replace_messages_if_revision(
+            session_id, new_messages, history_revision, token_count=tokens_estimated_after
+        ):
+            logger.info(
+                "ModelService: skipped stale compaction for session %s; history changed during summarization",
+                (session_id or "")[:8],
+            )
+            self._pub.publish(
+                CompactionResult(
+                    session_id=session_id or "",
+                    error="history changed during compaction; retry with the latest history",
+                ),
+                sender_id=self.id,
+                correlation_id=corr_id,
+            )
+            return
 
         self._pub.publish(
             CompactionResult(
