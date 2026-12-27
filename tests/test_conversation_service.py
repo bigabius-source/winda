@@ -363,3 +363,38 @@ class TestToolHistoryTrimming:
 
         assert history[0]["content"] == "Earlier conversation summary"
         assert history[1] == {"role": "user", "content": "question 1"}
+
+
+class TestHistoryRevision:
+    def test_snapshot_revision_changes_after_append(self):
+        svc = _svc()
+        svc.append_turn("s1", "old question", "old answer")
+        snapshot, revision = svc.get_history_snapshot("s1")
+        svc.append_turn("s1", "new question", "new answer")
+
+        assert not svc.replace_messages_if_revision(
+            "s1", [{"role": "assistant", "content": "stale summary"}], revision
+        )
+        assert svc.get_history("s1")[-2:] == [
+            {"role": "user", "content": "new question"},
+            {"role": "assistant", "content": "new answer"},
+        ]
+
+    def test_compaction_replacement_updates_token_count_atomically(self):
+        svc = _svc()
+        svc.append_turn("s1", "question", "answer")
+        _, revision = svc.get_history_snapshot("s1")
+        summary = [{"role": "assistant", "content": "summary"}]
+
+        assert svc.replace_messages_if_revision("s1", summary, revision, token_count=123)
+        assert svc.get_history("s1") == summary
+        assert svc.get_token_count("s1") == 123
+
+    def test_snapshot_of_missing_session_cannot_create_it(self):
+        svc = _svc()
+        history, revision = svc.get_history_snapshot("missing")
+        assert history == []
+        assert revision == -1
+        assert not svc.replace_messages_if_revision("missing", [], revision)
+        assert svc.list_sessions() == []
+    
