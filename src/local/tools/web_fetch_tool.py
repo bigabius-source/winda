@@ -149,11 +149,11 @@ class WebFetchTool(BaseTool):
         soup = BeautifulSoup(page_text, "html.parser")
         for tag in soup(["script", "style", "nav", "footer", "header"]):
             tag.decompose()
-        text = soup.get_text(separator="\\n", strip=True)
-        content = "\\n".join(line for line in text.splitlines() if line.strip())
+        text = soup.get_text(separator="\n", strip=True)
+        content = "\n".join(line for line in text.splitlines() if line.strip())
         if len(content) > self._max_chars:
             content = content[:self._max_chars]
             truncated = True
         if truncated:
-            content += f"\\n[truncated at {self._max_chars} chars]"
+            content += f"\n[truncated at {self._max_chars} chars]"
         return content
