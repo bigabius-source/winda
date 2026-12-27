@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import logging
 import socket
-import time
 import uuid
 
 from local.agents.base_agent import BaseAgent
@@ -24,11 +23,9 @@ from local.protocol.envelope import MessageEnvelope
 from local.protocol.messages import (
     AnswerDialog, CritiqueResult, GenerationThinking, GenerationToken,
     GeneratorStatus, MemoryContext, ResponseGeneration, ToolSchemaRequest,
-    UserContext, UserContextRequest, UserContextUpdated,
 )
 from local.protocol.subjects import (
     CONFIG_RELOAD, CRITIQUE, GENERATION_TOKEN, MEMORY_CONTEXT, TOOL_SCHEMA,
-    USER_CONTEXT, USER_CONTEXT_UPDATED,
 )
 from local.protocol.types import Attachment
 from local.services.conversation_service import ConversationService
@@ -92,7 +89,7 @@ class GeneratorAgent(BaseAgent):
         self._conv = conversation_service or ConversationService()
         self._tool_dispatcher = tool_dispatcher or ToolDispatcher(self._tool_timeout)
         self._sm = GeneratorStateMachine()
-        self._pub, self._sub = make_participant_bus([MEMORY_CONTEXT, TOOL_SCHEMA, CONFIG_RELOAD, USER_CONTEXT, USER_CONTEXT_UPDATED, CRITIQUE])
+        self._pub, self._sub = make_participant_bus([MEMORY_CONTEXT, TOOL_SCHEMA, CONFIG_RELOAD, CRITIQUE])
 
     # ------------------------------------------------------------------
     # Main loop
