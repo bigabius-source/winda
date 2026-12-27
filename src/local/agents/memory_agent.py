@@ -111,7 +111,7 @@ class MemoryAgent(BaseAgent):
         candidates: list = []
         self._do_transition(MemoryAgentAction.START_RETRIEVE)
         try:
-            filter_user = user_id if user_id and user_id != "default" else None
+            filter_user = user_id or "default"
             all_results = self._memory.search_episodic(query, n=self._max_results, user_id=filter_user)
             above = [c for c in all_results if c["score"] >= self._min_similarity]
             candidates = [c for c in all_results if c["score"] < self._min_similarity]
@@ -160,13 +160,12 @@ class MemoryAgent(BaseAgent):
             classification = self._classify(query, answer)
             if session_id:
                 classification["session_id"] = session_id
-            if msg.user_id and msg.user_id != "default":
-                classification["user_id"] = msg.user_id
+            classification["user_id"] = msg.user_id or "default"
             if thinking:
                 classification["thinking"] = thinking
             summary = self._summarize(query, answer)
 
-            filter_user = msg.user_id if msg.user_id and msg.user_id != "default" else None
+            filter_user = msg.user_id or "default"
             near_dups = self._memory.search_episodic(query, n=1, user_id=filter_user)
             old_id: str | None = None
             if near_dups and near_dups[0]["score"] >= self._dedup_threshold:
