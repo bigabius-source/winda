@@ -152,6 +152,20 @@ class TestBuildMessages:
 # ---------------------------------------------------------------------------
 
 class TestGenerate:
+    def test_retries_without_thinking_when_model_rejects_it(self):
+        agent = _make_agent()
+        agent._ollama_client.chat.side_effect = [
+            RuntimeError("model does not support thinking"),
+            _make_ollama_response("Recovered"),
+        ]
+
+        answer, _, _, _ = agent._generate(
+            [{"role": "user", "content": "hello"}], "think-fallback"
+        )
+
+        assert answer == "Recovered"
+        assert [call.kwargs["think"] for call in agent._ollama_client.chat.call_args_list] == [True, False]
+
     def test_ollama_client_uses_finite_timeout(self):
         agent = _make_agent()
         agent._ollama_client = None
