@@ -14,6 +14,7 @@ from __future__ import annotations
 import json
 import logging
 import re
+from pathlib import Path
 import threading
 import uuid
 
@@ -213,10 +214,25 @@ class LibraryAgentTool(BaseTool):
                 "e.g. 'add paper.pdf to the library'."
             )
 
-        upload_path = get_data_dir() / "uploads" / filename
-        if not upload_path.exists():
-            uploads_dir = get_data_dir() / "uploads"
-            available = [f.name for f in uploads_dir.iterdir()] if uploads_dir.exists() else []
+        # The filename comes from an LLM tool argument, so treat it as untrusted.
+        # Only accept a plain filename and ensure symlinks cannot escape uploads/.
+        uploads_dir = (get_data_dir() / "uploads").resolve()
+        if (
+            not isinstance(filename, str)
+            or not filename
+            or filename in {".", ".."}
+            or "/" in filename
+            or "\\" in filename
+            or Path(filename).name != filename
+        ):
+            return "Invalid filename. Please use the uploaded file's name without a path."
+
+        upload_path = (uploads_dir / filename).resolve()
+        if not upload_path.is_relative_to(uploads_dir):
+            return "Invalid filename. The requested file must be inside uploads/."
+
+        if not upload_path.is_file():
+            available = [f.name for f in uploads_dir.iterdir() if f.is_file()] if uploads_dir.exists() else []
             if available:
                 return (
                     f"File **{filename}** not found in uploads. "
