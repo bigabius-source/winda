@@ -105,19 +105,11 @@ Each command shows a progress bar. Wait for it to say `success` before moving on
 
 ---
 
-### Step 4 — Install Docker Desktop (for web search)
+### Step 4 — Web search (Google, no API key)
 
-Docker Desktop lets LoCAL2 run its own private web search engine (SearXNG) on your machine. Your searches are not logged or tracked. **Skip this step if you don't need web search — LoCAL2 works fine without it.**
+LoCAL2 searches Google directly using Playwright Chromium. Docker Desktop and SearXNG are not required. The first-time setup downloads Chromium automatically in Step 5.
 
-1. Go to **https://www.docker.com/products/docker-desktop/**
-2. Click **"Download for Windows"**.
-3. Open the downloaded file (`Docker Desktop Installer.exe`).
-4. When asked about WSL 2, leave the checkbox checked and click OK.
-5. If prompted to restart your computer, click Restart. After restarting, Docker Desktop will open on its own.
-6. On first launch, Docker Desktop may show a tutorial or setup screen — you can close or skip it.
-7. Wait until the whale icon in the system tray shows **"Docker Desktop is running"** (hover over the icon to check).
-
-> If Docker Desktop shows an error about virtualization, you may need to enable it in your computer's BIOS/UEFI settings. Search for your computer model + "enable virtualization" for instructions specific to your hardware.
+Google may occasionally show a CAPTCHA or temporarily rate-limit automated searches. This is a Google restriction, not an API-key or subscription requirement.
 
 ---
 
@@ -141,19 +133,7 @@ This creates a data folder at `C:\Users\YourName\.local2\`, copies default setti
 
 ---
 
-### Step 6 — Start web search (optional)
-
-If you installed Docker Desktop in Step 4, make sure the Docker Desktop whale icon is visible in the system tray (it must be running), then open Command Prompt and run:
-
-```
-local2 searxng up
-```
-
-You only need to do this once per session. SearXNG keeps running in the background until you shut down Docker Desktop or run `local2 searxng down`.
-
----
-
-### Step 7 — Start LoCAL2
+### Step 6 — Start LoCAL2
 
 ```
 local2
@@ -166,8 +146,7 @@ Your default browser will open to **http://localhost:8000** and you can start ch
 ### Every time you use LoCAL2
 
 1. Make sure the **Ollama llama icon** is visible in the system tray. If it's not there, open the Start menu, search for **Ollama**, and launch it. Wait about 30 seconds.
-2. *(If you want web search)* Make sure **Docker Desktop** is running, then open Command Prompt and run `local2 searxng up`.
-3. Open Command Prompt and run `local2`.
+2. Open Command Prompt and run `local2`. Google Search starts automatically with Winda.
 
 ---
 
@@ -182,16 +161,11 @@ Close Command Prompt and open a new one. If that doesn't fix it, run `python -m 
 **Ollama isn't responding / chat just spins**
 Check the system tray for the llama icon. If it's not there, open the Start menu, find Ollama, and launch it. Give it 30 seconds to start before trying LoCAL2 again.
 
-**"local2 searxng up" fails with a Docker error**
-Docker Desktop must be fully running before this command will work. Open Docker Desktop from the Start menu, wait until the whale icon shows "Docker Desktop is running", then try again.
+**Google Search reports that Playwright or Chromium is missing**
+Open Command Prompt and run `python -m playwright install chromium`, then restart LoCAL2.
 
-**Docker Desktop won't start / WSL 2 error**
-Open PowerShell as administrator: Start menu → search "PowerShell" → right-click → "Run as administrator". Run:
-```
-wsl --install
-```
-Restart your computer and try Docker Desktop again.
-
+**Google Search returns a CAPTCHA or rate-limit message**
+Google may temporarily block automated browser searches. Wait and try again later.
 ---
 
 ## Prerequisites (macOS)
@@ -239,13 +213,9 @@ local2 --web-only --ipaddress 192.168.1.10
 
 ## Web search
 
-Web search requires SearXNG (self-hosted, no API key). Requires Docker Desktop.
+Google Search is the default provider and runs through local Playwright Chromium. No Docker, external search API, or API key is required. `local2 setup` installs Chromium.
 
-```bash
-local2 searxng up
-```
-
-SearXNG runs at `http://localhost:8080` and is the default provider in `web_search.yaml`.
+To switch providers, edit `~/.local2/config/web_search.yaml`: use `provider: noapi_google` for Google, `provider: searxng` for an existing SearXNG instance, or `provider: mock` for tests.
 
 ---
 
@@ -269,7 +239,7 @@ User config lives in `~/.local2/config/`. Defaults are written there by `local2 
 | File | Controls |
 |---|---|
 | `generator.yaml` | Models, context size, temperature, tool timeout, system prompt |
-| `web_search.yaml` | Search provider, SearXNG URL, max results |
+| `web_search.yaml` | Search provider (`noapi_google`, `searxng`, or `mock`), SearXNG URL, max results |
 | `web_fetch.yaml` | Max chars extracted, fetch timeout |
 | `critic.yaml` | Critic model, grading rubrics, grade timeout |
 | `memory.yaml` | ChromaDB path, collection, retrieval settings |
