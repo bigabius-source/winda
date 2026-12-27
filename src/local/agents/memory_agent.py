@@ -141,6 +141,7 @@ class MemoryAgent(BaseAgent):
             sender_id=self.id,
             correlation_id=envelope.correlation_id,
             session_id=session_id,
+            user_id=user_id,
         )
 
     def _handle_generation(self, envelope) -> None:
