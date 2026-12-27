@@ -117,14 +117,14 @@ class TestClassificationFallback:
         agent._handle_generation(_make_envelope("Q", "A"))
         mock_memory.write_episodic.assert_called_once()
 
-    def test_empty_metadata_on_bad_classification(self):
+    def test_bad_classification_still_records_user_scope(self):
         agent, mock_memory, mock_llm = _make_agent()
         mock_llm.chat.return_value = ("", "")
         agent._handle_generation(_make_envelope("Q", "A"))
         meta = mock_memory.write_episodic.call_args.args[2] \
                if len(mock_memory.write_episodic.call_args.args) > 2 \
                else mock_memory.write_episodic.call_args.kwargs.get("metadata", {})
-        assert meta == {}
+        assert meta == {"user_id": "default"}
 
     def test_unknown_intent_value_passes_through(self):
         agent, _, mock_llm = _make_agent()
