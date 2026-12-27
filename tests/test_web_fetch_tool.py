@@ -37,7 +37,11 @@ def _make_http_response(html: str, status_code: int = 200):
     mock_resp.text = html
     mock_resp.status_code = status_code
     mock_resp.headers = {}
+    mock_resp.encoding = "utf-8"
+    mock_resp.iter_bytes.return_value = [html.encode("utf-8")]
     mock_resp.raise_for_status.return_value = None
+    mock_resp.__enter__.return_value = mock_resp
+    mock_resp.__exit__.return_value = False
     return mock_resp
 
 
@@ -69,7 +73,7 @@ class TestFetch:
     def test_extracts_body_text(self):
         tool = _make_tool(max_chars=1000)
         html = "<html><body><p>Hello world</p><p>Second paragraph.</p></body></html>"
-        with patch("local.tools.web_fetch_tool._validate_url"), patch("httpx.get") as mock_get:
+        with patch("local.tools.web_fetch_tool._validate_url"), patch("httpx.stream") as mock_get:
             mock_get.return_value = _make_http_response(html)
             result = tool._fetch("https://example.com")
         assert "Hello world" in result
@@ -144,7 +148,7 @@ class TestHandleRequest:
 
     def test_fetch_exception_returns_error_string(self):
         tool = _make_tool()
-        with patch("local.tools.web_fetch_tool._validate_url"), patch("httpx.get", side_effect=Exception("connection timeout")):
+        with patch("local.tools.web_fetch_tool._validate_url"), patch("httpx.stream", side_effect=Exception("connection timeout")):
             tool._handle_request(_make_request_envelope("https://bad.url"))
         result_env = tool._pub.publish.call_args[0][0]
         assert "web_fetch error" in result_env.result
