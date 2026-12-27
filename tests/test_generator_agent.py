@@ -49,6 +49,7 @@ def _make_agent(model="test-model", system_prompt="", tool_schemas=None) -> Gene
         agent = GeneratorAgent(model=model, conversation_service=ConversationService(persist_path=":memory:"), tool_dispatcher=mock_dispatcher)
         agent._pub = mock_pub
         agent._sub = mock_sub
+        agent._ollama_client = MagicMock()
     return agent
 
 
@@ -151,10 +152,18 @@ class TestBuildMessages:
 # ---------------------------------------------------------------------------
 
 class TestGenerate:
+    def test_ollama_client_uses_finite_timeout(self):
+        agent = _make_agent()
+        agent._ollama_client = None
+        with patch("ollama.Client") as client_factory:
+            client = agent._get_ollama_client()
+        client_factory.assert_called_once_with(timeout=120.0)
+        assert client is client_factory.return_value
+
     def test_simple_answer(self):
         agent = _make_agent()
         mock_resp = _make_ollama_response("Paris", thinking="France → Paris")
-        with patch("ollama.chat", return_value=mock_resp):
+        with patch.object(agent._ollama_client, "chat", return_value=mock_resp):
             answer, thinking, tool_calls, _ = agent._generate(
                 [{"role": "user", "content": "Capital of France?"}], "corr-1"
             )
