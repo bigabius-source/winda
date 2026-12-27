@@ -154,16 +154,6 @@ def main() -> None:  # noqa: C901
         _cmd_searxng(action)
         return
 
-    # --- delegate to run_local main() ---------------------------------------
-    try:
-        from local import run
-        run.main()
-    except ImportError:
-        import importlib.util
-        from pathlib import Path
-
-        run_local = Path(__file__).resolve().parents[2] / "run_local.py"
-        spec = importlib.util.spec_from_file_location("run_local", run_local)
-        mod = importlib.util.module_from_spec(spec)  # type: ignore[arg-type]
-        spec.loader.exec_module(mod)  # type: ignore[union-attr]
-        mod.main()
+    # --- delegate to the packaged runtime entry point -----------------------
+    from local import run
+    run.main()
