@@ -1,0 +1,33 @@
+"""Tests for stable user-data path resolution."""
+
+from pathlib import Path
+
+from local.data_dir import resolve_chroma_path
+
+
+def test_relative_chroma_path_uses_existing_legacy_location(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    legacy = tmp_path / ".chroma"
+    legacy.mkdir()
+    data_dir = tmp_path / "user-data"
+    monkeypatch.setattr("local.data_dir.get_data_dir", lambda: data_dir)
+
+    assert resolve_chroma_path(".chroma") == legacy.resolve()
+    assert not data_dir.exists()
+
+
+def test_new_relative_chroma_path_uses_user_data_dir(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    data_dir = tmp_path / "user-data"
+    monkeypatch.setattr("local.data_dir.get_data_dir", lambda: data_dir)
+
+    assert resolve_chroma_path(".chroma") == (data_dir / ".chroma").resolve()
+
+
+def test_absolute_chroma_path_is_preserved(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    data_dir = tmp_path / "user-data"
+    monkeypatch.setattr("local.data_dir.get_data_dir", lambda: data_dir)
+    absolute = tmp_path / "custom-store"
+
+    assert resolve_chroma_path(absolute) == absolute
