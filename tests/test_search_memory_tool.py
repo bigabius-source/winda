@@ -16,11 +16,12 @@ def _make_tool() -> tuple[SearchMemoryTool, MagicMock, MagicMock, MagicMock]:
     return tool, mock_memory, mock_pub, mock_sub
 
 
-def _make_envelope(args: dict, correlation_id: str = "corr-1") -> MagicMock:
+def _make_envelope(args: dict, correlation_id: str = "corr-1", user_id: str = "default") -> MagicMock:
     env = MagicMock()
     env.subject = "tool.call.search_memory"
     env.payload = {"args": args}
     env.correlation_id = correlation_id
+    env.metadata = {"user_id": user_id}
     return env
 
 
@@ -48,7 +49,13 @@ class TestSearchBehaviour:
         tool, mock_memory, _, _ = _make_tool()
         mock_memory.search_episodic.return_value = []
         tool._handle_request(_make_envelope({"query": "what databases does user prefer"}))
-        mock_memory.search_episodic.assert_called_once_with("what databases does user prefer")
+        mock_memory.search_episodic.assert_called_once_with("what databases does user prefer", user_id="default")
+
+    def test_uses_user_id_from_envelope_metadata(self):
+        tool, mock_memory, _, _ = _make_tool()
+        mock_memory.search_episodic.return_value = []
+        tool._handle_request(_make_envelope({"query": "private preference"}, user_id="alice"))
+        mock_memory.search_episodic.assert_called_once_with("private preference", user_id="alice")
 
     def test_formats_candidates_as_numbered_list(self):
         tool, mock_memory, mock_pub, _ = _make_tool()
