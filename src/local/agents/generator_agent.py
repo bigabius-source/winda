@@ -79,6 +79,8 @@ class GeneratorAgent(BaseAgent):
         self._post_tool_prefill: str = cfg.get("post_tool_think_prefill", "")
         self._max_tool_iters: int = cfg["max_tool_iterations"]
         self._tool_timeout: float = cfg["tool_timeout"]
+        self._ollama_timeout: float = float(cfg.get("ollama_timeout", 120))
+        self._ollama_client = None
         self._tool_schemas: list = cfg.get("tools") or []
         self._instance_id: str = sys_cfg.get("instance_id") or socket.gethostname()
         self._token_count: int = 0
@@ -302,6 +304,13 @@ class GeneratorAgent(BaseAgent):
         messages.append(user_msg)
         return messages
 
+    def _get_ollama_client(self):
+        """Create a finite-timeout Ollama client lazily for streaming generation."""
+        if self._ollama_client is None:
+            import ollama
+            self._ollama_client = ollama.Client(timeout=self._ollama_timeout)
+        return self._ollama_client
+
     def _generate(
         self,
         messages: list[dict],
@@ -339,7 +348,7 @@ class GeneratorAgent(BaseAgent):
             - ``prompt_tokens``: ``prompt_eval_count`` from the last Ollama chunk
               (0 if unavailable).
         """
-        import ollama
+        ollama_client = self._get_ollama_client()
 
         raw_msg: dict = {}
         tool_call_log: list[dict] = []
@@ -358,7 +367,7 @@ class GeneratorAgent(BaseAgent):
 
             active_schemas = tool_schemas if tool_schemas is not None else self._tool_schemas
             try:
-                for chunk in ollama.chat(
+                for chunk in ollama_client.chat(
                     model=model or self._model,
                     messages=call_messages,
                     tools=active_schemas or None,
