@@ -200,3 +200,11 @@ class TestGoogleProvider:
             result = tool._search("test")
         google_search.assert_called_once_with("test", 3, 5)
         assert result == "Google results"
+
+
+def test_published_search_result_is_marked_as_untrusted():
+    tool = _make_tool()
+    tool._handle_request(_make_request_envelope("test"))
+    result_env = tool._pub.publish.call_args[0][0]
+    assert result_env.result.startswith("[BEGIN UNTRUSTED WEB SEARCH DATA]")
+    assert result_env.result.endswith("[END UNTRUSTED WEB SEARCH DATA]")
