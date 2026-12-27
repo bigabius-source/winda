@@ -177,7 +177,7 @@ class GeneratorAgent(BaseAgent):
         )
         try:
             answer, thinking, tool_call_log, prompt_tokens = self._generate(
-                messages, correlation_id, session_id, query_id, model=active_model, tool_schemas=tool_schemas
+                messages, correlation_id, session_id, query_id, model=active_model, tool_schemas=tool_schemas, user_id=user_id
             )
         except Exception as exc:
             logger.error("GeneratorAgent: generation failed: %s", exc, exc_info=True)
@@ -311,6 +311,7 @@ class GeneratorAgent(BaseAgent):
         query_id: str = "",
         model: str = "",
         tool_schemas: list | None = None,
+        user_id: str = "default",
     ) -> tuple[str, str, list[dict], int]:
         """Run the Ollama streaming chat loop with tool call dispatch.
 
@@ -403,7 +404,7 @@ class GeneratorAgent(BaseAgent):
                 self._do_transition(GeneratorAction.DISPATCH_TOOL)
                 self._do_transition(GeneratorAction.AWAIT_RESULT)
                 result, timed_out = self._tool_dispatcher.execute(
-                    call.name, call.arguments, correlation_id, self._tool_schemas
+                    call.name, call.arguments, correlation_id, self._tool_schemas, user_id=user_id
                 )
                 if timed_out:
                     self._do_transition(GeneratorAction.TOOL_TIMEOUT)
