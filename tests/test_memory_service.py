@@ -56,7 +56,7 @@ class TestRecallTopic:
         svc = _make_service(col)
         result = svc.recall_topic("user.language")
         assert result == "Python"
-        col.get.assert_called_once_with(ids=["topic:user.language"])
+        assert col.get.call_args.kwargs == {"ids": ["topic:user.language"]}
 
     def test_returns_none_when_missing(self):
         col = MagicMock()
@@ -155,6 +155,23 @@ def _make_query_result(docs, metas, distances):
     return {"ids": [ids], "documents": [docs], "metadatas": [metas], "distances": [distances]}
 
 
+class TestLegacyMemoryMigration:
+    def test_unscoped_legacy_engrams_are_assigned_to_default_user(self):
+        col = MagicMock()
+        col.get.return_value = {
+            "ids": ["legacy", "alice"],
+            "metadatas": [
+                {"type": "episodic", "query": "old question"},
+                {"type": "episodic", "query": "alice question", "user_id": "alice"},
+            ],
+        }
+        _make_service(col)
+
+        col.update.assert_called_once_with(
+            ids=["legacy"],
+            metadatas=[{"type": "episodic", "query": "old question", "user_id": "default"}],
+        )
+
 class TestSearchEpisodic:
     def test_returns_ranked_candidates(self):
         col = MagicMock()
@@ -213,7 +230,12 @@ class TestSearchEpisodic:
         with patch("local.services.memory_service.ollama.embeddings", return_value={"embedding": FAKE_EMBEDDING}):
             svc.search_episodic("query")
         kwargs = col.query.call_args.kwargs
-        assert kwargs.get("where") == {"type": "episodic"}
+        assert kwargs.get("where") == {
+            "$and": [
+                {"type": {"$eq": "episodic"}},
+                {"user_id": {"$eq": "default"}},
+            ]
+        }
 
     def test_critic_score_5_boosts_result(self):
         col = MagicMock()
