@@ -30,7 +30,7 @@ class OllamaBackend:
     Args:
         model:      Ollama model name (e.g. "prometheus:7b").
         host:       Optional backend URL override. Empty → ollama library default.
-        timeout:    Request timeout seconds. None → ollama library default.
+        timeout:    Request timeout seconds (defaults to 120 to avoid indefinite waits).
         agent_name: Used in debug log lines.
     """
 
@@ -38,7 +38,7 @@ class OllamaBackend:
         self,
         model: str,
         host: str = "",
-        timeout: Optional[int] = None,
+        timeout: Optional[int] = 120,
         agent_name: str = "",
     ) -> None:
         self.model = model
@@ -88,9 +88,15 @@ class OllamaBackend:
             logger.warning("OllamaBackend: chat failed for model=%s: %s", self.model, exc)
             return "", ""
 
-        text = (getattr(response.message, "content", None) or "").strip()
+        # A malformed or unexpected SDK response must not violate the public
+        # contract: callers always receive a pair of strings.
+        message = getattr(response, "message", None)
+        if message is None:
+            logger.warning("OllamaBackend: model=%s returned a response without a message", self.model)
+            return "", ""
+        text = (getattr(message, "content", None) or "").strip()
         # thinking is on response.message, not response, for the chat endpoint
-        thinking = (getattr(response.message, "thinking", None) or "").strip()
+        thinking = (getattr(message, "thinking", None) or "").strip()
         return text, thinking
 
     def _make_client(self):
