@@ -18,11 +18,11 @@ from local.agents.generator_actions import GeneratorAction
 from local.agents.generator_states import GeneratorState
 from local.agents.generator_transitions import GeneratorStateMachine
 from local.agents.ollama_types import OllamaToolCall, clean_for_history, make_assistant_msg, make_tool_result_msg
-from local.config_loader import get_config
+from local.config_loader import ConfigManager, get_config
 from local.protocol.envelope import MessageEnvelope
 from local.protocol.messages import (
     AnswerDialog, CritiqueResult, GenerationThinking, GenerationToken,
-    GeneratorStatus, MemoryContext, ResponseGeneration, ToolSchemaRequest,
+    ConfigReload, GeneratorStatus, MemoryContext, ResponseGeneration, ToolSchemaRequest,
 )
 from local.protocol.subjects import (
     CONFIG_RELOAD, CRITIQUE, GENERATION_TOKEN, MEMORY_CONTEXT, TOOL_SCHEMA,
@@ -123,7 +123,7 @@ class GeneratorAgent(BaseAgent):
         elif envelope.subject == CRITIQUE:
             self._handle_critique(envelope)
         elif envelope.subject == CONFIG_RELOAD:
-            self._handle_config_reload()
+            self._handle_config_reload(envelope)
 
     # ------------------------------------------------------------------
     # Query handling
@@ -433,8 +433,13 @@ class GeneratorAgent(BaseAgent):
             )
         return answer, thinking, tool_call_log, prompt_tokens
 
-    def _handle_config_reload(self) -> None:
-        """Re-read supplied settings while preserving values omitted by partial configs."""
+    def _handle_config_reload(self, envelope: MessageEnvelope | None = None) -> None:
+        """Reload generator settings only when its section changed."""
+        if envelope is not None:
+            target = ConfigReload.from_envelope(envelope).target
+            if target and target != "generator":
+                return
+        ConfigManager.invalidate("generator")
         cfg = get_config("generator") or {}
 
         if cfg.get("models"):
