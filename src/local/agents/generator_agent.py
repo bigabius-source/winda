@@ -187,8 +187,10 @@ class GeneratorAgent(BaseAgent):
                     query=query, answer=f"[generation error: {exc}]",
                     thinking="", tool_calls=[], session_id=session_id or "",
                     query_id=query_id, error=True, model=active_model,
+                    user_id=user_id,
                 ),
                 sender_id=self.id, correlation_id=correlation_id, session_id=session_id or "",
+                user_id=user_id,
             )
             self._do_transition(GeneratorAction.RESET)
             return
