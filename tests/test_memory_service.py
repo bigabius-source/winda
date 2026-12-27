@@ -419,3 +419,28 @@ class TestListEpisodic:
         svc.list_episodic()
         kwargs = col.get.call_args.kwargs
         assert kwargs.get("where") == {"type": "episodic"}
+
+
+# ------------------------------------------------------------------
+# Pinned facts — user isolation
+# ------------------------------------------------------------------
+
+class TestPinnedUserIsolation:
+    def test_write_pinned_scopes_id_and_metadata_to_user(self):
+        col = MagicMock()
+        svc = _make_service(col)
+        with patch("local.services.memory_service.ollama.embeddings", return_value={"embedding": FAKE_EMBEDDING}):
+            id_a = svc.write_pinned("my private fact", user_id="alice")
+            id_b = svc.write_pinned("my private fact", user_id="bob")
+        assert id_a != id_b
+        metadata = col.upsert.call_args.kwargs["metadatas"][0]
+        assert metadata["user_id"] == "bob"
+
+    def test_list_pinned_filters_by_user(self):
+        col = MagicMock()
+        col.get.return_value = {"ids": [], "documents": [], "metadatas": []}
+        svc = _make_service(col)
+        svc.list_pinned(user_id="alice")
+        assert col.get.call_args.kwargs["where"] == {
+            "$and": [{"type": {"$eq": "pinned"}}, {"user_id": {"$eq": "alice"}}]
+        }
