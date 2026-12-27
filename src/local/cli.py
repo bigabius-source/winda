@@ -44,7 +44,7 @@ def _cmd_setup(models_only: bool = False, config_only: bool = False) -> None:
         if existing_search_config.exists():
             existing_search_text = existing_search_config.read_text(encoding="utf-8")
             if "provider: searxng" in existing_search_text:
-                print("[setup] Existing web_search.yaml was preserved. To switch to Google, set provider: noapi_google in ~/.local2/config/web_search.yaml")
+                print(f"[setup] Existing web_search.yaml was preserved. To switch to Google, set provider: noapi_google in {existing_search_config}")
 
         if copied:
             print(f"[setup] Wrote default configs to {config_dir}:")
@@ -90,7 +90,7 @@ def _cmd_setup(models_only: bool = False, config_only: bool = False) -> None:
 
     print("[setup] Done. Run 'local2' to start.")
     print("        Google Search is the default for new configs; no Docker or API key is required.")
-    print("        Existing provider settings are preserved in ~/.local2/config/web_search.yaml.")
+    print(f"        Existing provider settings are preserved in {config_dir / 'web_search.yaml'}.")
 
 
 def _cmd_searxng(action: str) -> None:
