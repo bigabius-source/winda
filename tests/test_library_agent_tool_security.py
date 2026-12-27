@@ -1,6 +1,5 @@
 """Security regression tests for LibraryAgentTool upload paths."""
 
-from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
@@ -43,7 +42,10 @@ def test_add_rejects_symlink_outside_uploads(tool):
     instance, data_dir, uploads = tool
     outside = data_dir / "outside.txt"
     outside.write_text("private content", encoding="utf-8")
-    (uploads / "linked.txt").symlink_to(outside)
+    try:
+        (uploads / "linked.txt").symlink_to(outside)
+    except OSError:
+        pytest.skip("Symlink creation is not permitted on this platform")
 
     with patch("local.tools.library_agent_tool.get_data_dir", return_value=data_dir):
         result = instance._handle_add("linked.txt", "test-correlation")
