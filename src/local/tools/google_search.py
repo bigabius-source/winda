@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from urllib.parse import urlencode
 
@@ -133,6 +135,15 @@ def google_search(query: str, max_results: int = 5, timeout: float = 30) -> str:
     query = query.strip()
     if not query:
         return "Search query is empty."
-    return asyncio.run(
-        _search_google_async(query, max(1, min(int(max_results), 10)), timeout)
-    )
+    coroutine_args = (query, max(1, min(int(max_results), 10)), timeout)
+    try:
+        asyncio.get_running_loop()
+    except RuntimeError:
+        return asyncio.run(_search_google_async(*coroutine_args))
+
+    # asyncio.run() cannot be nested in the caller's event loop. Playwright's
+    # async API must run on its own loop, so isolate it in a worker thread.
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="google-search") as pool:
+        return pool.submit(
+            lambda: asyncio.run(_search_google_async(*coroutine_args))
+        ).result()
