@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import socket
 import uuid
+from itertools import chain
 
 from local.agents.base_agent import BaseAgent
 from local.agents.generator_actions import GeneratorAction
@@ -80,6 +81,7 @@ class GeneratorAgent(BaseAgent):
         self._max_tool_iters: int = cfg["max_tool_iterations"]
         self._tool_timeout: float = cfg["tool_timeout"]
         self._ollama_timeout: float = float(cfg.get("ollama_timeout", 120))
+        self._think: bool = bool(cfg.get("think", True))
         self._ollama_client = None
         self._tool_schemas: list = cfg.get("tools") or []
         self._instance_id: str = sys_cfg.get("instance_id") or socket.gethostname()
@@ -367,14 +369,37 @@ class GeneratorAgent(BaseAgent):
 
             active_schemas = tool_schemas if tool_schemas is not None else self._tool_schemas
             try:
-                for chunk in ollama_client.chat(
-                    model=model or self._model,
-                    messages=call_messages,
-                    tools=active_schemas or None,
-                    think=True,
-                    stream=True,
-                    options=self._options,
-                ):
+                def _start_stream(think_enabled: bool):
+                    return iter(ollama_client.chat(
+                        model=model or self._model,
+                        messages=call_messages,
+                        tools=active_schemas or None,
+                        think=think_enabled,
+                        stream=True,
+                        options=self._options,
+                    ))
+
+                stream = _start_stream(self._think)
+                try:
+                    first_chunk = next(stream, None)
+                except Exception as exc:
+                    error_text = str(exc).lower()
+                    unsupported_thinking = (
+                        "does not support thinking" in error_text
+                        or "doesn't support thinking" in error_text
+                        or "think is not supported" in error_text
+                    )
+                    if not self._think or not unsupported_thinking:
+                        raise
+                    logger.warning(
+                        "GeneratorAgent: model %s does not support thinking; retrying without it",
+                        model or self._model,
+                    )
+                    stream = _start_stream(False)
+                    first_chunk = next(stream, None)
+
+                chunks = chain((first_chunk,), stream) if first_chunk is not None else stream
+                for chunk in chunks:
                     last_chunk = chunk
                     if chunk.message.thinking:
                         iter_thinking += chunk.message.thinking
@@ -464,6 +489,7 @@ class GeneratorAgent(BaseAgent):
         self._options["temperature"] = cfg.get("temperature", self._options.get("temperature", 1.0))
         self._options["top_p"] = cfg.get("top_p", self._options.get("top_p", 0.95))
         self._options["top_k"] = cfg.get("top_k", self._options.get("top_k", 64))
+        self._think = bool(cfg.get("think", self._think))
         new_ollama_timeout = float(cfg.get("ollama_timeout", self._ollama_timeout))
         if new_ollama_timeout != self._ollama_timeout:
             self._ollama_timeout = new_ollama_timeout
