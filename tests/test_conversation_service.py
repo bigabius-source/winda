@@ -320,3 +320,46 @@ class TestContextBiscuitCleanup:
         svc.append_turn("s2", "q2", "a2")
 
         assert svc.get_context_log("s1") == {}
+
+
+class TestToolHistoryTrimming:
+    def test_trimming_keeps_complete_tool_exchanges(self):
+        svc = _svc()
+        for i in range(22):
+            svc.append_messages(
+                "s-tools",
+                [
+                    {"role": "user", "content": f"question {i}"},
+                    {
+                        "role": "assistant",
+                        "content": "",
+                        "tool_calls": [{"function": {"name": "web_search", "arguments": {"query": str(i)}}}],
+                    },
+                    {"role": "tool", "name": "web_search", "content": f"result {i}"},
+                    {"role": "assistant", "content": f"answer {i}"},
+                ],
+            )
+
+        history = svc.get_history("s-tools")
+
+        assert len([m for m in history if m["role"] == "user"]) == 20
+        assert history[0] == {"role": "user", "content": "question 2"}
+        for index, message in enumerate(history):
+            if message["role"] == "tool":
+                previous = history[index - 1]
+                assert previous["role"] == "assistant"
+                assert previous.get("tool_calls")
+
+    def test_trimming_preserves_compaction_summary(self):
+        svc = _svc()
+        svc.replace_messages("s-summary", [{"role": "assistant", "content": "Earlier conversation summary"}])
+        for i in range(21):
+            svc.append_messages(
+                "s-summary",
+                [{"role": "user", "content": f"question {i}"}, {"role": "assistant", "content": f"answer {i}"}],
+            )
+
+        history = svc.get_history("s-summary")
+
+        assert history[0]["content"] == "Earlier conversation summary"
+        assert history[1] == {"role": "user", "content": "question 1"}
