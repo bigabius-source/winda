@@ -10,3 +10,20 @@ description: |
 
 param_url: |
   The full URL to fetch. Must be a valid http or https URL.
+
+schema:
+  type: function
+  function:
+    name: web_fetch
+    description: |
+      Fetch and extract the text content of a specific URL.
+      Call this after web_search to retrieve the full content of a search result,
+      or when the user provides a URL they want you to read.
+    parameters:
+      type: object
+      properties:
+        url:
+          type: string
+          description: The full URL to fetch. Must be a valid http or https URL.
+      required:
+        - url
