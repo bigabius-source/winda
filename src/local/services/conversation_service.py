@@ -38,7 +38,6 @@ def _synchronized(method):
 
 _MAX_SESSIONS = 50
 _MAX_TURNS_PER_SESSION = 20
-_DEFAULT_PERSIST_PATH = ".conversation_history.json"
 
 
 def _derive_title(messages: list[dict]) -> str:
@@ -108,9 +107,25 @@ class ConversationService:
         self._revisions: dict[str, int] = {}
         self._sessions: OrderedDict[str, dict] = OrderedDict()
         self._biscuits: dict[str, dict[str, dict]] = {}  # session_id → {query_id → biscuit}
-        # ":memory:" sentinel disables disk I/O (useful in tests)
-        raw = persist_path or _DEFAULT_PERSIST_PATH
-        self._persist_path: Path | None = None if raw == ":memory:" else Path(raw)
+        # ":memory:" sentinel disables disk I/O (useful in tests).
+        if persist_path == ":memory:":
+            self._persist_path = None
+        elif persist_path is not None:
+            self._persist_path = Path(persist_path).expanduser()
+        else:
+            from local.data_dir import get_data_dir
+
+            # Preserve the old CWD/repository file when present; otherwise use
+            # the stable per-user data directory so launches from other folders
+            # continue to see the same conversation history.
+            legacy_candidates = [
+                Path.cwd() / ".conversation_history.json",
+                Path(__file__).resolve().parents[2] / ".conversation_history.json",
+            ]
+            self._persist_path = next(
+                (candidate for candidate in legacy_candidates if candidate.is_file()),
+                get_data_dir() / ".conversation_history.json",
+            )
         self._load()
 
     # ------------------------------------------------------------------
