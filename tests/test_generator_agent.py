@@ -368,3 +368,16 @@ class TestPinnedFactsIsolation:
         assert "Bob private detail" not in alice_messages[0]["content"]
         assert "Bob private detail" in bob_messages[0]["content"]
         assert "Alice private detail" not in bob_messages[0]["content"]
+
+
+class TestConfigReload:
+    def test_partial_config_preserves_existing_temperature_and_model(self):
+        agent = _make_agent(model="existing-model")
+        original_temperature = agent._options["temperature"]
+
+        with patch("local.agents.generator_agent.get_config", return_value={"top_p": 0.8}):
+            agent._handle_config_reload()
+
+        assert agent._model == "existing-model"
+        assert agent._options["temperature"] == original_temperature
+        assert agent._options["top_p"] == 0.8
