@@ -6,10 +6,8 @@ Only Google search results are implemented; page fetching remains in WebFetchToo
 from __future__ import annotations
 
 import asyncio
-import json
 import logging
 from datetime import date
-from pathlib import Path
 from urllib.parse import urlencode
 
 from local.data_dir import get_data_dir
