@@ -136,6 +136,7 @@ class DocumentService:
         """Ingest already-extracted text into the named collection."""
         chunks = _chunk_text(text, self._chunk_size, self._chunk_overlap)
         if not chunks:
+            self._delete_stale_chunks(source_name, collection, keep_count=0)
             return 0
         self._upsert_chunks(chunks, source_name, collection, page=None, on_progress=on_progress)
         return len(chunks)
@@ -145,6 +146,7 @@ class DocumentService:
         reader = PdfReader(path)
         total_pages = len(reader.pages)
         if total_pages == 0:
+            self._delete_stale_chunks(source_name, collection, keep_count=0)
             return 0
 
         now = time.time()
@@ -170,8 +172,10 @@ class DocumentService:
                 on_progress(page_num, total_pages)
 
         if not ids:
+            self._delete_stale_chunks(source_name, collection, keep_count=0)
             return 0
         self._chroma_col.upsert(ids=ids, documents=docs, embeddings=embeddings, metadatas=metas)
+        self._delete_stale_chunks(source_name, collection, keep_count=chunk_index)
         logger.info("DocumentService: ingested %d chunks from %s into %s", chunk_index, source_name, collection)
         return chunk_index
 
@@ -197,7 +201,21 @@ class DocumentService:
             if on_progress:
                 on_progress(i + 1, total)
         self._chroma_col.upsert(ids=ids, documents=docs, embeddings=embeddings, metadatas=metas)
+        self._delete_stale_chunks(source_name, collection, keep_count=len(ids))
         logger.info("DocumentService: ingested %d chunks from %s into %s", len(ids), source_name, collection)
+
+    def _delete_stale_chunks(self, source_name: str, collection: str, keep_count: int) -> None:
+        """Remove obsolete tail chunks after a source file is re-ingested."""
+        existing = self._chroma_col.get(
+            where={"source_file": source_name}, include=["metadatas"]
+        )
+        stale_ids = []
+        for chunk_id, metadata in zip(existing.get("ids", []), existing.get("metadatas", [])):
+            metadata = metadata or {}
+            if metadata.get("collection") == collection and int(metadata.get("chunk_index", -1)) >= keep_count:
+                stale_ids.append(chunk_id)
+        if stale_ids:
+            self._chroma_col.delete(ids=stale_ids)
 
     # ------------------------------------------------------------------
     # Search
