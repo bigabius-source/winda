@@ -40,6 +40,12 @@ def _cmd_setup(models_only: bool = False, config_only: bool = False) -> None:
             if not dst.exists():
                 shutil.copy2(src, dst)
                 copied.append(src.name)
+        existing_search_config = config_dir / "web_search.yaml"
+        if existing_search_config.exists():
+            existing_search_text = existing_search_config.read_text(encoding="utf-8")
+            if "provider: searxng" in existing_search_text:
+                print("[setup] Existing web_search.yaml was preserved. To switch to Google, set provider: noapi_google in ~/.local2/config/web_search.yaml")
+
         if copied:
             print(f"[setup] Wrote default configs to {config_dir}:")
             for name in copied:
