@@ -174,3 +174,29 @@ class TestHandleRequest:
         tool._provider = "unknown_provider"
         with pytest.raises(ValueError, match="Unknown search provider"):
             tool._search("query")
+
+
+# ---------------------------------------------------------------------------
+# Native Google provider
+# ---------------------------------------------------------------------------
+
+class TestGoogleProvider:
+    def test_google_provider_uses_native_search_backend(self):
+        tool = _make_tool(provider="noapi_google")
+        with patch(
+            "local.tools.google_search.google_search",
+            return_value="Google results",
+        ) as google_search:
+            result = tool._search("latest Ollama release")
+        google_search.assert_called_once_with("latest Ollama release", 3, 5)
+        assert result == "Google results"
+
+    def test_google_alias_uses_native_search_backend(self):
+        tool = _make_tool(provider="google")
+        with patch(
+            "local.tools.google_search.google_search",
+            return_value="Google results",
+        ) as google_search:
+            result = tool._search("test")
+        google_search.assert_called_once_with("test", 3, 5)
+        assert result == "Google results"
