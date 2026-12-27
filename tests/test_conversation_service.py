@@ -270,3 +270,53 @@ class TestClear:
     def test_clear_none_is_noop(self):
         svc = _svc()
         svc.clear(None)  # must not raise
+
+
+
+# ---------------------------------------------------------------------------
+# Persistence encoding and context biscuit cleanup
+# ---------------------------------------------------------------------------
+
+class TestPersistenceEncoding:
+    def test_round_trips_unicode_history(self, tmp_path):
+        history_file = tmp_path / "history.json"
+        svc = ConversationService(persist_path=str(history_file))
+        svc.append_turn("s1", "Привет 🌍 你好", "Ответ ✓")
+
+        loaded = ConversationService(persist_path=str(history_file))
+        assert loaded.get_history("s1") == [
+            {"role": "user", "content": "Привет 🌍 你好"},
+            {"role": "assistant", "content": "Ответ ✓"},
+        ]
+
+
+class TestContextBiscuitCleanup:
+    def test_delete_session_removes_biscuits(self):
+        svc = _svc()
+        svc.append_turn("s1", "q", "a")
+        svc.write_context_biscuit("q1", {"capsules": ["x"]}, session_id="s1")
+
+        svc.delete_session("s1")
+
+        assert svc.get_context_log("s1") == {}
+
+    def test_clear_session_removes_biscuits(self):
+        svc = _svc()
+        svc.append_turn("s1", "q", "a")
+        svc.write_context_biscuit("q1", {"capsules": ["x"]}, session_id="s1")
+
+        svc.clear("s1")
+
+        assert svc.get_context_log("s1") == {}
+
+    def test_session_eviction_removes_biscuits(self, monkeypatch):
+        import local.services.conversation_service as conversation_module
+
+        monkeypatch.setattr(conversation_module, "_MAX_SESSIONS", 1)
+        svc = _svc()
+        svc.append_turn("s1", "q1", "a1")
+        svc.write_context_biscuit("q1", {"capsules": ["x"]}, session_id="s1")
+
+        svc.append_turn("s2", "q2", "a2")
+
+        assert svc.get_context_log("s1") == {}
