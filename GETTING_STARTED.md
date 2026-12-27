@@ -17,7 +17,7 @@ local2                       # opens the web UI at http://localhost:8000
 
 ## Windows Installation Guide
 
-This guide walks through installation step by step. No prior experience with Python, Docker, or the command line is assumed.
+This guide walks through installation step by step. No prior experience with Python or the command line is assumed.
 
 **What you'll install:**
 
@@ -26,7 +26,7 @@ This guide walks through installation step by step. No prior experience with Pyt
 | Python | Runs LoCAL2 | ~25 MB |
 | Ollama | Runs the AI models locally — nothing is sent to the cloud | ~50 MB |
 | AI models | The brains (downloaded once, stored on your machine) | ~11 GB |
-| Docker Desktop | Runs private web search (optional) | ~500 MB |
+| Playwright Chromium | Browser engine for Google search (installed by setup) | ~150 MB |
 | LoCAL2 | The AI assistant | ~50 MB |
 
 **Estimated time:** 20–30 minutes, plus download time for the AI models.
@@ -183,12 +183,13 @@ pipx install local2
 local2 setup
 ```
 
-`local2 setup` does five things:
+`local2 setup` does six things:
 1. Writes default config files to `~/.local2/config/`
 2. Copies `docker-compose.yml` and SearXNG settings to `~/.local2/`
 3. Generates a random `MY_SEARX_SECRET` in `~/.local2/.env`
 4. Pulls `gemma4:e4b` (vision model for image queries)
 5. Pulls `nomic-embed-text` (embeddings for memory and RAG library)
+6. Installs Playwright Chromium for Google Search
 
 The default text model is `gemma4:e4b-mlx`. To pre-fetch it: `ollama pull gemma4:e4b-mlx`.
 
