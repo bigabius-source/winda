@@ -157,6 +157,26 @@ def _make_query_result(docs, metas, distances):
 
 
 class TestLegacyMemoryMigration:
+    def test_unscoped_legacy_pinned_facts_are_assigned_to_default_user(self):
+        col = MagicMock()
+        col.get.side_effect = [
+            {"ids": [], "metadatas": []},
+            {"ids": ["legacy-pin"], "metadatas": [
+                {"type": "pinned", "fact": "old pinned fact", "reason": "legacy"}
+            ]},
+        ]
+        _make_service(col)
+
+        col.update.assert_called_once_with(
+            ids=["legacy-pin"],
+            metadatas=[{
+                "type": "pinned",
+                "fact": "old pinned fact",
+                "reason": "legacy",
+                "user_id": "default",
+            }],
+        )
+
     def test_unscoped_legacy_engrams_are_assigned_to_default_user(self):
         col = MagicMock()
         col.get.return_value = {
