@@ -36,6 +36,7 @@ def _make_http_response(html: str, status_code: int = 200):
     mock_resp = MagicMock()
     mock_resp.text = html
     mock_resp.status_code = status_code
+    mock_resp.headers = {}
     mock_resp.raise_for_status.return_value = None
     return mock_resp
 
