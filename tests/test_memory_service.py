@@ -86,6 +86,7 @@ class TestWriteEpisodic:
         kwargs = col.add.call_args.kwargs
         assert kwargs["metadatas"][0]["type"] == "episodic"
         assert kwargs["metadatas"][0]["query"] == "what is Python?"
+        assert kwargs["metadatas"][0]["user_id"] == "default"
         assert isinstance(engram_id, str) and len(engram_id) == 36  # UUID
 
     def test_document_is_query_plus_answer(self):
