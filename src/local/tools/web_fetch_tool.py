@@ -28,8 +28,6 @@ _MAX_REDIRECTS = 5
 
 def _validate_url(url: str):
     """Validate a public HTTP(S) destination to prevent SSRF and redirect abuse."""
-    from urllib.parse import urlsplit
-
     try:
         parsed = urlsplit(url.strip())
         if parsed.scheme.lower() not in ("http", "https"):
