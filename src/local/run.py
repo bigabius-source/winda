@@ -8,7 +8,10 @@ from __future__ import annotations
 import argparse
 import logging
 import os
-import resource
+try:
+    import resource
+except ImportError:  # Windows does not provide the POSIX resource module.
+    resource = None
 import signal
 import sys
 import time
@@ -22,8 +25,10 @@ logging.basicConfig(
 
 # Raise the open-file soft limit — each ZMQ participant uses 2 sockets and
 # macOS defaults to 256, which is too low once we have 7+ participants.
-_, _hard = resource.getrlimit(resource.RLIMIT_NOFILE)
-resource.setrlimit(resource.RLIMIT_NOFILE, (min(4096, _hard), _hard))
+if resource is not None:
+    _, _hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    _soft = 4096 if _hard == resource.RLIM_INFINITY else min(4096, _hard)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (_soft, _hard))
 
 
 def _start_proxy() -> None:
