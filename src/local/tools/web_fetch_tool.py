@@ -4,7 +4,7 @@ from __future__ import annotations
 import ipaddress
 import logging
 import socket
-from urllib.parse import urljoin, urlsplit, urlunsplit
+from urllib.parse import urljoin, urlsplit
 
 from local.config_loader import get_config
 from local.protocol.envelope import MessageEnvelope
