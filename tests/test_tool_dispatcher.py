@@ -27,7 +27,7 @@ def _result(correlation_id: str, result: str):
 
 
 def test_late_result_from_previous_tool_call_is_not_reused(monkeypatch):
-    monkeypatch.setattr("local.tools.tool_dispatcher.get_config", lambda _name: {"id": "test"})
+    monkeypatch.setattr("local.participants.participant.get_config", lambda _name: {"id": "test"})
     dispatcher = ToolDispatcher.__new__(ToolDispatcher)
     dispatcher._tool_timeout = 1
     dispatcher._pub = FakePublisher()
@@ -63,7 +63,7 @@ def test_late_result_from_previous_tool_call_is_not_reused(monkeypatch):
 
 
 def test_each_tool_invocation_publishes_a_new_call_id(monkeypatch):
-    monkeypatch.setattr("local.tools.tool_dispatcher.get_config", lambda _name: {"id": "test"})
+    monkeypatch.setattr("local.participants.participant.get_config", lambda _name: {"id": "test"})
     dispatcher = ToolDispatcher.__new__(ToolDispatcher)
     dispatcher._tool_timeout = 1
     dispatcher._pub = FakePublisher()
