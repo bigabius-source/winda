@@ -11,7 +11,6 @@ import time
 import uuid
 
 from local.participants.participant import Participant
-from local.protocol.envelope import MessageEnvelope
 from local.protocol.messages import ToolCall
 from local.transport.bus_config import PROXY_BACKEND_ADDR, PROXY_FRONTEND_ADDR
 from local.transport.zmq_pubsub import ZmqPublisher, ZmqSubscriber
@@ -50,7 +49,7 @@ class ToolDispatcher(Participant):
         """Dispatch a tool call and block for the result.
 
         Publishes tool.call.<name> and polls the persistent result subscriber
-        until correlation_id matches or tool_timeout expires.
+        until this invocation's unique ID matches or tool_timeout expires.
 
         Args:
             name: Tool function name; normalized via _normalize() first.
@@ -84,7 +83,6 @@ class ToolDispatcher(Participant):
                 return msg.payload.get("result", ""), False
             # Unrelated and late results are discarded. They cannot safely be
             # replayed because every invocation has its own unique ID.
-
 
         logger.warning("ToolDispatcher: tool %r timed out after %ss", name, self._tool_timeout)
         return f"[tool timeout: {name!r} did not respond within {self._tool_timeout}s]", True
