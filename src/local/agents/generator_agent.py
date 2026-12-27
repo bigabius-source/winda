@@ -412,16 +412,25 @@ class GeneratorAgent(BaseAgent):
         return answer, thinking, tool_call_log, prompt_tokens
 
     def _handle_config_reload(self) -> None:
-        """Re-read model and params from config — takes effect on the next generation."""
-        cfg = get_config("generator")
-        self._models = cfg.get("models") or {"default": cfg.get("model", "")}
-        self._model = self._models.get("default", "")
+        """Re-read supplied settings while preserving values omitted by partial configs."""
+        cfg = get_config("generator") or {}
+
+        if cfg.get("models"):
+            self._models = cfg["models"]
+        elif cfg.get("model"):
+            self._models = {"default": cfg["model"]}
+        self._model = self._models.get("default") or self._model
         self._active_model = self._model
-        self._options["num_ctx"] = cfg.get("num_ctx") or cfg.get("num_ctx_max") or 131072
-        self._options["temperature"] = cfg["temperature"]
-        self._options["top_p"] = cfg.get("top_p", 0.95)
-        self._options["top_k"] = cfg.get("top_k", 64)
-        self._system_prompt = cfg.get("system_prompt") or ""
+
+        self._options["num_ctx"] = (
+            cfg.get("num_ctx") or cfg.get("num_ctx_max") or self._options.get("num_ctx", 131072)
+        )
+        self._options["temperature"] = cfg.get("temperature", self._options.get("temperature", 1.0))
+        self._options["top_p"] = cfg.get("top_p", self._options.get("top_p", 0.95))
+        self._options["top_k"] = cfg.get("top_k", self._options.get("top_k", 64))
+        if "system_prompt" in cfg:
+            self._system_prompt = cfg.get("system_prompt") or ""
+
         logger.info("GeneratorAgent: config reloaded — model=%s", self._model)
         self._publish_status()
 
