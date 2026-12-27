@@ -20,10 +20,21 @@ import logging
 import os
 import time
 from collections import OrderedDict
+from functools import wraps
+import threading
 from pathlib import Path
 from typing import Optional
 
 logger = logging.getLogger(__name__)
+
+
+def _synchronized(method):
+    """Serialize access to the in-memory history and its JSON persistence."""
+    @wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._lock:
+            return method(self, *args, **kwargs)
+    return wrapper
 
 _MAX_SESSIONS = 50
 _MAX_TURNS_PER_SESSION = 20
@@ -92,6 +103,9 @@ class ConversationService:
                 ``":memory:"`` to disable disk I/O entirely (used in tests).
                 Defaults to ``.conversation_history.json`` in the working dir.
         """
+        self._lock = threading.RLock()
+        self._revision_counter = 0
+        self._revisions: dict[str, int] = {}
         self._sessions: OrderedDict[str, dict] = OrderedDict()
         self._biscuits: dict[str, dict[str, dict]] = {}  # session_id → {query_id → biscuit}
         # ":memory:" sentinel disables disk I/O (useful in tests)
@@ -121,9 +135,12 @@ class ConversationService:
                     }
                 else:
                     self._sessions[sid] = value
+            for sid in self._sessions:
+                self._revisions[sid] = self._next_revision()
             # Enforce session cap on load
             while len(self._sessions) > _MAX_SESSIONS:
-                self._sessions.popitem(last=False)
+                evicted_sid, _ = self._sessions.popitem(last=False)
+                self._revisions.pop(evicted_sid, None)
             logger.debug("ConversationService: loaded %d sessions from %s", len(self._sessions), self._persist_path)
         except Exception as exc:
             logger.warning("ConversationService: could not load history: %s", exc)
@@ -139,6 +156,10 @@ class ConversationService:
         except Exception as exc:
             logger.warning("ConversationService: could not save history: %s", exc)
 
+    def _next_revision(self) -> int:
+        self._revision_counter += 1
+        return self._revision_counter
+
     def _ensure_session(self, session_id: str, user_id: str = "default") -> dict:
         if session_id not in self._sessions:
             if len(self._sessions) >= _MAX_SESSIONS:
@@ -152,12 +173,14 @@ class ConversationService:
                 "title": "",
                 "token_count": 0,
             }
+            self._revisions[session_id] = self._next_revision()
         return self._sessions[session_id]
 
     # ------------------------------------------------------------------
     # Public API
     # ------------------------------------------------------------------
 
+    @_synchronized
     def get_history(self, session_id: str | None) -> list[dict]:
         """Return a copy of the messages array for session_id, or [] if unknown."""
         if not session_id:
@@ -168,6 +191,7 @@ class ConversationService:
         self._sessions.move_to_end(session_id)
         return [dict(msg) for msg in entry["messages"]]
 
+    @_synchronized
     def append_turn(self, session_id: str | None, user: str, assistant: str, user_id: str = "default") -> None:
         """Append a user+assistant exchange to session history."""
         if not session_id:
@@ -177,12 +201,14 @@ class ConversationService:
         msgs.append({"role": "user", "content": user})
         msgs.append({"role": "assistant", "content": assistant})
         entry["messages"] = _trim_history(msgs)
+        self._revisions[session_id] = self._next_revision()
         if not entry["title"]:
             entry["title"] = user[:60].strip()
         entry["last_active"] = time.time()
         self._sessions.move_to_end(session_id)
         self._save()
 
+    @_synchronized
     def append_messages(self, session_id: str | None, messages: list[dict], user_id: str = "default") -> None:
         """Append a pre-cleaned list of messages (user/assistant/tool) to session history."""
         if not session_id or not messages:
@@ -191,12 +217,14 @@ class ConversationService:
         msgs = entry["messages"]
         msgs.extend(messages)
         entry["messages"] = _trim_history(msgs)
+        self._revisions[session_id] = self._next_revision()
         if not entry["title"]:
             entry["title"] = _derive_title(entry["messages"])
         entry["last_active"] = time.time()
         self._sessions.move_to_end(session_id)
         self._save()
 
+    @_synchronized
     def list_sessions(self, user_id: Optional[str] = None) -> list[dict]:
         """Return session metadata sorted by last_active descending.
 
@@ -219,12 +247,15 @@ class ConversationService:
         result.sort(key=lambda x: x["last_active"], reverse=True)
         return result
 
+    @_synchronized
     def delete_session(self, session_id: str) -> None:
         """Remove a session entirely."""
         self._sessions.pop(session_id, None)
+        self._revisions.pop(session_id, None)
         self._biscuits.pop(session_id, None)
         self._save()
 
+    @_synchronized
     def set_token_count(self, session_id: str | None, count: int) -> None:
         """Store the prompt_eval_count from the last Ollama generation turn."""
         if not session_id:
@@ -234,6 +265,7 @@ class ConversationService:
             entry["token_count"] = count
             self._save()
 
+    @_synchronized
     def get_token_count(self, session_id: str | None) -> int:
         """Return the last stored token count for a session, or 0 if unknown."""
         if not session_id:
@@ -243,20 +275,55 @@ class ConversationService:
             return 0
         return entry.get("token_count", 0)
 
+    @_synchronized
+    def get_history_snapshot(self, session_id: str | None) -> tuple[list[dict], int]:
+        """Return a history copy and its revision for optimistic compaction."""
+        if not session_id or session_id not in self._sessions:
+            return [], -1
+        entry = self._sessions[session_id]
+        return [dict(msg) for msg in entry["messages"]], self._revisions[session_id]
+
+    @_synchronized
+    def replace_messages_if_revision(
+        self,
+        session_id: str | None,
+        messages: list[dict],
+        expected_revision: int,
+        token_count: int | None = None,
+    ) -> bool:
+        """Replace history only if no write occurred since its snapshot."""
+        if not session_id or session_id not in self._sessions:
+            return False
+        if self._revisions.get(session_id) != expected_revision:
+            return False
+        entry = self._sessions[session_id]
+        entry["messages"] = [dict(msg) for msg in messages]
+        entry["last_active"] = time.time()
+        if token_count is not None:
+            entry["token_count"] = token_count
+        self._revisions[session_id] = self._next_revision()
+        self._sessions.move_to_end(session_id)
+        self._save()
+        return True
+
+    @_synchronized
     def replace_messages(self, session_id: str | None, messages: list[dict]) -> None:
         """Atomically replace the message list for a session (used by compaction)."""
         if not session_id:
             return
         entry = self._ensure_session(session_id)
         entry["messages"] = list(messages)
+        self._revisions[session_id] = self._next_revision()
         entry["last_active"] = time.time()
         self._sessions.move_to_end(session_id)
         self._save()
 
+    @_synchronized
     def clear(self, session_id: str | None) -> None:
         """Remove all history for a session."""
         if session_id:
             self._sessions.pop(session_id, None)
+            self._revisions.pop(session_id, None)
             self._biscuits.pop(session_id, None)
             self._save()
 
