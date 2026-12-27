@@ -111,10 +111,13 @@ class MemoryAgent(BaseAgent):
         candidates: list = []
         pinned_facts: list = []
         self._do_transition(MemoryAgentAction.START_RETRIEVE)
-        try:
-            filter_user = user_id or "default"
-            if not msg.native:
+        filter_user = user_id or "default"
+        if not msg.native:
+            try:
                 pinned_facts = self._memory.list_pinned(user_id=filter_user)
+            except Exception as exc:
+                logger.warning("MemoryAgent: pinned-fact retrieval failed for user %s: %s", filter_user, exc)
+        try:
             all_results = self._memory.search_episodic(query, n=self._max_results, user_id=filter_user)
             above = [c for c in all_results if c["score"] >= self._min_similarity]
             candidates = [c for c in all_results if c["score"] < self._min_similarity]
