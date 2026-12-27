@@ -73,7 +73,7 @@ class ConversationService:
         if self._persist_path is None or not self._persist_path.exists():
             return
         try:
-            with open(self._persist_path) as f:
+            with open(self._persist_path, encoding="utf-8") as f:
                 data = json.load(f)
             now = time.time()
             for sid, value in data.items():
@@ -99,7 +99,7 @@ class ConversationService:
             return
         try:
             tmp = str(self._persist_path) + ".tmp"
-            with open(tmp, "w") as f:
+            with open(tmp, "w", encoding="utf-8") as f:
                 json.dump(dict(self._sessions), f)
             os.replace(tmp, self._persist_path)
         except Exception as exc:
@@ -108,7 +108,8 @@ class ConversationService:
     def _ensure_session(self, session_id: str, user_id: str = "default") -> dict:
         if session_id not in self._sessions:
             if len(self._sessions) >= _MAX_SESSIONS:
-                self._sessions.popitem(last=False)
+                evicted_session_id, _ = self._sessions.popitem(last=False)
+                self._biscuits.pop(evicted_session_id, None)
             self._sessions[session_id] = {
                 "messages": [],
                 "user_id": user_id,
@@ -191,6 +192,7 @@ class ConversationService:
     def delete_session(self, session_id: str) -> None:
         """Remove a session entirely."""
         self._sessions.pop(session_id, None)
+        self._biscuits.pop(session_id, None)
         self._save()
 
     def set_token_count(self, session_id: str | None, count: int) -> None:
@@ -225,6 +227,7 @@ class ConversationService:
         """Remove all history for a session."""
         if session_id:
             self._sessions.pop(session_id, None)
+            self._biscuits.pop(session_id, None)
             self._save()
 
     # ------------------------------------------------------------------
