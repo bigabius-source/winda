@@ -87,9 +87,18 @@ async def _search_google_async(query: str, max_results: int, timeout: float) -> 
     should_persist_state = False
 
     async with async_playwright() as playwright:
-        browser = await playwright.chromium.launch(
-            headless=True, timeout=_remaining_ms(deadline)
-        )
+        try:
+            browser = await playwright.chromium.launch(
+                headless=True, timeout=_remaining_ms(deadline)
+            )
+        except Exception as exc:
+            error_text = str(exc).lower()
+            if "executable doesn't exist" in error_text or "browser has been closed" in error_text:
+                raise RuntimeError(
+                    "Google Search needs Chromium. Install it with: "
+                    "python -m playwright install chromium"
+                ) from exc
+            raise
         context = None
         page = None
         try:
