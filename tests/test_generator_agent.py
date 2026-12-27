@@ -381,3 +381,10 @@ class TestConfigReload:
         assert agent._model == "existing-model"
         assert agent._options["temperature"] == original_temperature
         assert agent._options["top_p"] == 0.8
+
+
+class TestDispatchResilience:
+    def test_unexpected_dispatch_error_does_not_escape_receive_loop(self):
+        agent = _make_agent()
+        with patch.object(agent, "_dispatch", side_effect=RuntimeError("bad event")):
+            agent._dispatch_safely(MagicMock(subject="config.reload"))
