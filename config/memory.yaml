@@ -3,7 +3,7 @@ collection: "local_memory"
 chroma_path: ".chroma"
 embed_model: "nomic-embed-text"
 n_results: 5
-model: "gemma4:e4b-mlx"    # used by MemoryAgent for intent/entity classification and summarization
+model: "gemma4:e4b"    # used by MemoryAgent for intent/entity classification and summarization
 temperature: 0.0
 top_p: 0.95
 top_k: 64
