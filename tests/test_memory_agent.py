@@ -224,3 +224,35 @@ class TestClassify:
         mock_llm.chat.return_value = ("I cannot classify this.", "")
         result = agent._classify("Q", "A")
         assert result == {}
+
+
+class TestPinnedFactsRelay:
+    def test_query_retrieves_pinned_facts_for_requesting_user(self):
+        from local.protocol.messages import QueryReceived
+        from local.protocol.envelope import MessageEnvelope
+
+        agent, memory, _ = _make_agent()
+        memory.list_pinned.return_value = [{"fact": "Alice's private fact", "reason": ""}]
+        query = QueryReceived(
+            query="hello", session_id="s1", query_id="q1", user_id="alice"
+        )
+        envelope = query.to_envelope(sender_id="test", correlation_id="q1", session_id="s1", user_id="alice")
+        agent._handle_query_received(envelope)
+
+        memory.list_pinned.assert_called_once_with(user_id="alice")
+        published = agent._pub.publish.call_args.args[0]
+        assert published.pinned_facts == [{"fact": "Alice's private fact", "reason": ""}]
+        assert published.user_id == "alice"
+
+    def test_native_query_does_not_load_pinned_facts(self):
+        from local.protocol.messages import QueryReceived
+
+        agent, memory, _ = _make_agent()
+        query = QueryReceived(
+            query="hello", session_id="s1", query_id="q1", user_id="alice", native=True
+        )
+        envelope = query.to_envelope(sender_id="test", correlation_id="q1", session_id="s1", user_id="alice")
+        agent._handle_query_received(envelope)
+        memory.list_pinned.assert_not_called()
+        published = agent._pub.publish.call_args.args[0]
+        assert published.pinned_facts == []
