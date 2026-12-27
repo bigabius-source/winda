@@ -14,3 +14,20 @@ description: |
 param_query: |
   The search query string. Be concise and specific.
   Examples: "Python 3.12 release notes", "current weather Tokyo".
+
+schema:
+  type: function
+  function:
+    name: web_search
+    description: |
+      Search Google for current information, recent events, or facts not in training data.
+      Use this when the user asks you to look something up. Follow up with web_fetch
+      to retrieve the full content of a specific result.
+    parameters:
+      type: object
+      properties:
+        query:
+          type: string
+          description: The search query string. Be concise and specific.
+      required:
+        - query
