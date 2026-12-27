@@ -93,40 +93,67 @@ class WebFetchTool(BaseTool):
         from bs4 import BeautifulSoup
 
         current_url = url.strip()
-        response = None
+        body = b""
+        truncated = False
+        content_type = ""
+        encoding = "utf-8"
+        # Bound decompressed response bytes as well as final characters. UTF-8
+        # needs at most four bytes per code point; the small margin allows a
+        # final multibyte character to be decoded safely with replacement.
+        max_body_bytes = max(4, self._max_chars * 4 + 4)
+
         for redirect_count in range(_MAX_REDIRECTS + 1):
             _validate_url(current_url)
-            response = httpx.get(
+            with httpx.stream(
+                "GET",
                 current_url,
                 timeout=self._timeout,
                 headers={"User-Agent": _USER_AGENT},
                 follow_redirects=False,
                 trust_env=False,
-            )
-            if response.status_code not in (301, 302, 303, 307, 308):
+            ) as response:
+                if response.status_code in (301, 302, 303, 307, 308):
+                    location = response.headers.get("location")
+                    if location:
+                        if redirect_count >= _MAX_REDIRECTS:
+                            raise ValueError(f"Too many redirects (maximum {_MAX_REDIRECTS}).")
+                        current_url = urljoin(current_url, location)
+                        continue
                 response.raise_for_status()
+                content_type = response.headers.get("content-type", "").lower()
+                encoding = response.encoding or "utf-8"
+                if content_type and not any(
+                    kind in content_type
+                    for kind in ("text/html", "text/plain", "application/xhtml")
+                ):
+                    return f"Unsupported content type: {content_type}"
+
+                collected = bytearray()
+                for chunk in response.iter_bytes():
+                    remaining = max_body_bytes - len(collected)
+                    if len(chunk) > remaining:
+                        collected.extend(chunk[:remaining])
+                        truncated = True
+                        break
+                    collected.extend(chunk)
+                body = bytes(collected)
                 break
-            location = response.headers.get("location")
-            if not location:
-                response.raise_for_status()
-                break
-            if redirect_count >= _MAX_REDIRECTS:
-                raise ValueError(f"Too many redirects (maximum {_MAX_REDIRECTS}).")
-            current_url = urljoin(current_url, location)
         else:
             raise ValueError(f"Too many redirects (maximum {_MAX_REDIRECTS}).")
 
-        if response is None:
-            raise RuntimeError("No HTTP response received.")
-        content_type = response.headers.get("content-type", "").lower()
-        if content_type and not any(kind in content_type for kind in ("text/html", "text/plain", "application/xhtml")):
-            return f"Unsupported content type: {content_type}"
+        try:
+            page_text = body.decode(encoding, errors="replace")
+        except LookupError:
+            page_text = body.decode("utf-8", errors="replace")
 
-        soup = BeautifulSoup(response.text, "html.parser")
+        soup = BeautifulSoup(page_text, "html.parser")
         for tag in soup(["script", "style", "nav", "footer", "header"]):
             tag.decompose()
-        text = soup.get_text(separator="\n", strip=True)
-        content = "\n".join(line for line in text.splitlines() if line.strip())
+        text = soup.get_text(separator="\\n", strip=True)
+        content = "\\n".join(line for line in text.splitlines() if line.strip())
         if len(content) > self._max_chars:
-            content = content[:self._max_chars] + f"\n[truncated at {self._max_chars} chars]"
+            content = content[:self._max_chars]
+            truncated = True
+        if truncated:
+            content += f"\\n[truncated at {self._max_chars} chars]"
         return content
