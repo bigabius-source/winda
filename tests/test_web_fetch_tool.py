@@ -141,3 +141,14 @@ class TestHandleRequest:
             tool._handle_request(_make_request_envelope("https://bad.url"))
         result_env = tool._pub.publish.call_args[0][0]
         assert "web_fetch error" in result_env.result
+
+
+def test_published_page_text_is_marked_as_untrusted():
+    tool = _make_tool()
+    html = "<html><body><p>Page text</p></body></html>"
+    with patch("local.tools.web_fetch_tool._validate_url"), patch("httpx.get") as mock_get:
+        mock_get.return_value = _make_http_response(html)
+        tool._handle_request(_make_request_envelope("https://example.com"))
+    result_env = tool._pub.publish.call_args[0][0]
+    assert result_env.result.startswith("[BEGIN UNTRUSTED WEB PAGE DATA]")
+    assert result_env.result.endswith("[END UNTRUSTED WEB PAGE DATA]")
