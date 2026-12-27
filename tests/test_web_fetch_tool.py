@@ -102,6 +102,13 @@ class TestFetch:
             result = tool._fetch("https://example.com")
         assert "truncated" not in result
 
+    def test_fetch_does_not_use_environment_proxies(self):
+        tool = _make_tool(max_chars=1000)
+        with patch("local.tools.web_fetch_tool._validate_url"), patch("httpx.get") as mock_get:
+            mock_get.return_value = _make_http_response("<p>ok</p>")
+            tool._fetch("https://example.com")
+        assert mock_get.call_args.kwargs["trust_env"] is False
+
     def test_http_error_raises(self):
         tool = _make_tool()
         with patch("local.tools.web_fetch_tool._validate_url"), patch("httpx.get") as mock_get:
