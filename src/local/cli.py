@@ -72,12 +72,13 @@ def _cmd_setup(models_only: bool = False, config_only: bool = False) -> None:
             print(f"[setup] Generated SearXNG secret in {env_file}")
 
     if not config_only:
-        print("[setup] Installing Chromium for Google Search ...")
-        browser_result = subprocess.run(
-            [sys.executable, "-m", "playwright", "install", "chromium"], check=False
-        )
-        if browser_result.returncode != 0:
-            print("[setup] Warning: Chromium install failed. Run manually: python -m playwright install chromium")
+        if not models_only:
+            print("[setup] Installing Chromium for Google Search ...")
+            browser_result = subprocess.run(
+                [sys.executable, "-m", "playwright", "install", "chromium"], check=False
+            )
+            if browser_result.returncode != 0:
+                print("[setup] Warning: Chromium install failed. Run manually: python -m playwright install chromium")
 
         models = ["gemma4:e4b", "nomic-embed-text"]
         for model in models:
