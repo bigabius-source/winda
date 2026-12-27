@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import logging
 import time
+from collections import OrderedDict
 
 from local.participants.participant import Participant
 from local.protocol.messages import ToolCall
@@ -36,6 +37,8 @@ class ToolDispatcher(Participant):
         self._tool_timeout = tool_timeout
         self._pub = ZmqPublisher(PROXY_FRONTEND_ADDR, bind=False)
         self._result_sub = ZmqSubscriber(PROXY_BACKEND_ADDR, subscriptions=["tool.result."])
+        self._pending_results: OrderedDict[str, object] = OrderedDict()
+        self._max_pending_results = 1000
 
     def execute(
         self,
@@ -62,6 +65,12 @@ class ToolDispatcher(Participant):
         """
         name = self._normalize(name, schemas)
 
+        # A previous/parallel request may have delivered this result while we
+        # were waiting for a different correlation ID.
+        pending = self._pending_results.pop(correlation_id, None)
+        if pending is not None:
+            return pending.payload.get("result", ""), False
+
         self._pub.publish(
             ToolCall(tool=name, args=args, correlation_id=correlation_id),
             sender_id=self.id,
@@ -76,6 +85,11 @@ class ToolDispatcher(Participant):
                 break
             if msg.correlation_id == correlation_id:
                 return msg.payload.get("result", ""), False
+            if msg.correlation_id:
+                self._pending_results[msg.correlation_id] = msg
+                self._pending_results.move_to_end(msg.correlation_id)
+                while len(self._pending_results) > self._max_pending_results:
+                    self._pending_results.popitem(last=False)
 
         logger.warning("ToolDispatcher: tool %r timed out after %ss", name, self._tool_timeout)
         return f"[tool timeout: {name!r} did not respond within {self._tool_timeout}s]", True
