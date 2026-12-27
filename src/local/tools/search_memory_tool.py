@@ -51,7 +51,8 @@ class SearchMemoryTool(BaseTool):
     def _search_with_sources(self, query: str) -> tuple[str, list[dict]]:
         if not query:
             return "[search_memory: query is required]", []
-        candidates = self._memory.search_episodic(query)
+        user_id = envelope.metadata.get("user_id") or "default"
+        candidates = self._memory.search_episodic(query, user_id=user_id)
         if not candidates:
             return "[no relevant memories found]", []
         sources = [
