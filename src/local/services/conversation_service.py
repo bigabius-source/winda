@@ -120,7 +120,7 @@ class ConversationService:
             # continue to see the same conversation history.
             legacy_candidates = [
                 Path.cwd() / ".conversation_history.json",
-                Path(__file__).resolve().parents[2] / ".conversation_history.json",
+                Path(__file__).resolve().parents[3] / ".conversation_history.json",
             ]
             self._persist_path = next(
                 (candidate for candidate in legacy_candidates if candidate.is_file()),
