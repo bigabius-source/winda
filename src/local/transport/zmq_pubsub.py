@@ -2,11 +2,15 @@
 
 from dataclasses import asdict
 import json
+import logging
 import threading
+import time
 from typing import TYPE_CHECKING, Optional, Union
 import zmq
 
 from local.protocol.envelope import MessageEnvelope
+
+logger = logging.getLogger(__name__)
 
 if TYPE_CHECKING:
     from local.protocol.messages import BusMessage
@@ -82,40 +86,53 @@ class ZmqSubscriber:
         for subject in subscriptions:
             self.socket.setsockopt_string(zmq.SUBSCRIBE, subject)
 
+    @staticmethod
+    def _decode_message(parts) -> MessageEnvelope | None:
+        """Decode and validate one bus frame; malformed frames are ignored."""
+        if len(parts) != 2:
+            logger.warning("ZmqSubscriber: ignoring frame with %d parts", len(parts))
+            return None
+        try:
+            topic = parts[0].decode("utf-8")
+            message_dict = json.loads(parts[1].decode("utf-8"))
+            if not isinstance(message_dict, dict):
+                raise ValueError("Envelope JSON must be an object")
+            message = MessageEnvelope(**message_dict)
+            if not isinstance(message.subject, str) or not isinstance(message.payload, dict):
+                raise ValueError("Envelope subject/payload has invalid type")
+            if not isinstance(message.metadata, dict):
+                raise ValueError("Envelope metadata has invalid type")
+            if topic != message.subject:
+                raise ValueError(
+                    f"Topic/envelope mismatch: topic='{topic}', envelope.subject='{message.subject}'"
+                )
+            return message
+        except (UnicodeDecodeError, json.JSONDecodeError, TypeError, ValueError) as exc:
+            logger.warning("ZmqSubscriber: ignoring malformed bus frame: %s", exc)
+            return None
+
     def receive(self) -> MessageEnvelope:
         """Block until a valid 2-part message arrives and return it as a MessageEnvelope."""
         while True:
-            parts = self.socket.recv_multipart()
-            if len(parts) != 2:
-                continue
-            topic_bytes, payload_bytes = parts
-            topic = topic_bytes.decode()
-            message_dict = json.loads(payload_bytes.decode())
-            message = MessageEnvelope(**message_dict)
-            if topic != message.subject:
-                raise ValueError(
-                    f"Topic/envelope mismatch: topic='{topic}', envelope.subject='{message.subject}'"
-                )
-            return message
+            message = self._decode_message(self.socket.recv_multipart())
+            if message is not None:
+                return message
 
     def receive_with_timeout(self, timeout_ms: int) -> Optional[MessageEnvelope]:
-        """Wait up to timeout_ms milliseconds for a message; return None on timeout."""
-        self.socket.setsockopt(zmq.RCVTIMEO, timeout_ms)
-        try:
-            parts = self.socket.recv_multipart()
-            if len(parts) != 2:
+        """Wait up to timeout_ms milliseconds for a valid message; return None on timeout."""
+        deadline = time.monotonic() + max(0, timeout_ms) / 1000
+        while True:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
                 return None
-            topic_bytes, payload_bytes = parts
-            topic = topic_bytes.decode()
-            message_dict = json.loads(payload_bytes.decode())
-            message = MessageEnvelope(**message_dict)
-            if topic != message.subject:
-                raise ValueError(
-                    f"Topic/envelope mismatch: topic='{topic}', envelope.subject='{message.subject}'"
-                )
-            return message
-        except zmq.error.Again:
-            return None
+            self.socket.setsockopt(zmq.RCVTIMEO, max(1, int(remaining * 1000)))
+            try:
+                parts = self.socket.recv_multipart()
+            except zmq.error.Again:
+                return None
+            message = self._decode_message(parts)
+            if message is not None:
+                return message
 
     def close(self) -> None:
         self.socket.close()
