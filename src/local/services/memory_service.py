@@ -68,7 +68,7 @@ class MemoryService:
         name = collection_name or cfg.get("collection", "local_memory")
         self._client = chromadb.PersistentClient(path=path)
         self._collection = self._client.get_or_create_collection(name=name)
-        self._migrate_legacy_episodic_user_ids()
+        self._migrate_legacy_user_ids()
 
     def _migrate_legacy_episodic_user_ids(self) -> None:
         """Assign unscoped legacy memories to the sole historical owner."""
