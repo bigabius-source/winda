@@ -20,8 +20,12 @@ logger = logging.getLogger(__name__)
 
 
 def _ollama_debug() -> bool:
-    from local.config_loader import get_config
-    return bool(get_config("system").get("ollama_debug", False))
+    """Read the optional debug flag without making diagnostics a failure point."""
+    try:
+        from local.config_loader import get_config
+        return bool((get_config("system") or {}).get("ollama_debug", False))
+    except Exception:
+        return False
 
 
 class OllamaBackend:
@@ -107,8 +111,6 @@ class OllamaBackend:
             client_kwargs["host"] = host
         if self._timeout is not None:
             client_kwargs["timeout"] = self._timeout
-        try:
-            return ollama.Client(**client_kwargs)
-        except TypeError:
-            client_kwargs.pop("timeout", None)
-            return ollama.Client(**client_kwargs)
+        # Never retry without the configured timeout: doing so could turn a
+        # bounded request into an indefinitely blocking one on older SDKs.
+        return ollama.Client(**client_kwargs)
