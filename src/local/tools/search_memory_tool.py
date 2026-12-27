@@ -36,7 +36,8 @@ class SearchMemoryTool(BaseTool):
         self._publish_activity("request", {"query": query}, correlation_id)
 
         try:
-            result, sources = self._search_with_sources(query)
+            user_id = envelope.metadata.get("user_id") or "default"
+            result, sources = self._search_with_sources(query, user_id=user_id)
         except Exception as exc:
             logger.error("SearchMemoryTool: search failed: %s", exc)
             result, sources = f"[search_memory error: {exc}]", []
@@ -44,14 +45,13 @@ class SearchMemoryTool(BaseTool):
         self._publish_activity("result", {"result": result, "sources": sources}, correlation_id)
         self._publish_result(result, correlation_id, sources=sources)
 
-    def _search(self, query: str) -> str:
-        result, _ = self._search_with_sources(query)
+    def _search(self, query: str, user_id: str = "default") -> str:
+        result, _ = self._search_with_sources(query, user_id=user_id)
         return result
 
-    def _search_with_sources(self, query: str) -> tuple[str, list[dict]]:
+    def _search_with_sources(self, query: str, user_id: str = "default") -> tuple[str, list[dict]]:
         if not query:
             return "[search_memory: query is required]", []
-        user_id = envelope.metadata.get("user_id") or "default"
         candidates = self._memory.search_episodic(query, user_id=user_id)
         if not candidates:
             return "[no relevant memories found]", []
