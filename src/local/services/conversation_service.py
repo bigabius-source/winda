@@ -38,6 +38,40 @@ def _derive_title(messages: list[dict]) -> str:
     return "(no title)"
 
 
+def _trim_history(messages: list[dict]) -> list[dict]:
+    """Trim whole user turns, never splitting assistant tool calls from results."""
+    if not messages:
+        return []
+
+    first_user = next(
+        (i for i, msg in enumerate(messages) if msg.get("role") == "user"),
+        None,
+    )
+    if first_user is None:
+        # Keep a compacted summary if present, but discard orphaned tool messages.
+        return [
+            msg for msg in messages
+            if msg.get("role") == "system"
+            or (msg.get("role") == "assistant" and not msg.get("tool_calls"))
+        ]
+
+    # Preserve a system prompt or compaction summary, but never retain orphaned
+    # tool results that may have been left by older versions of the truncation.
+    prefix = [
+        msg for msg in messages[:first_user]
+        if msg.get("role") == "system"
+        or (msg.get("role") == "assistant" and not msg.get("tool_calls"))
+    ]
+    body = messages[first_user:]
+    user_turns = [
+        i for i, msg in enumerate(body)
+        if msg.get("role") == "user"
+    ]
+    if len(user_turns) > _MAX_TURNS_PER_SESSION:
+        body = body[user_turns[-_MAX_TURNS_PER_SESSION]:]
+    return prefix + body
+
+
 class ConversationService:
     """Session-scoped conversation history store.
 
@@ -142,9 +176,7 @@ class ConversationService:
         msgs = entry["messages"]
         msgs.append({"role": "user", "content": user})
         msgs.append({"role": "assistant", "content": assistant})
-        max_entries = _MAX_TURNS_PER_SESSION * 2
-        if len(msgs) > max_entries:
-            entry["messages"] = msgs[-max_entries:]
+        entry["messages"] = _trim_history(msgs)
         if not entry["title"]:
             entry["title"] = user[:60].strip()
         entry["last_active"] = time.time()
