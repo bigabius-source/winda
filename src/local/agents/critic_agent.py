@@ -150,6 +150,7 @@ class CriticAgent(BaseAgent):
                 rubric_name=rubric_name, rubric_text=rubric_text,
             ),
             sender_id=self.id, correlation_id=correlation_id, session_id=msg.session_id,
+            user_id=msg.user_id,
         )
 
         self._do_transition(CriticAction.RESET)
