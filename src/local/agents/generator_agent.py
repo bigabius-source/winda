@@ -379,8 +379,8 @@ class GeneratorAgent(BaseAgent):
                         options=self._options,
                     ))
 
-                stream = _start_stream(self._think)
                 try:
+                    stream = _start_stream(self._think)
                     first_chunk = next(stream, None)
                 except Exception as exc:
                     error_text = str(exc).lower()
