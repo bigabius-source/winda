@@ -10,6 +10,31 @@ def _svc() -> ConversationService:
     return ConversationService(persist_path=":memory:")
 
 
+def test_default_history_uses_stable_data_dir_when_no_legacy_file(tmp_path, monkeypatch):
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    data_dir = tmp_path / "user-data"
+    monkeypatch.chdir(work_dir)
+    monkeypatch.setenv("LOCAL2_DATA_DIR", str(data_dir))
+
+    svc = ConversationService()
+
+    assert svc._persist_path == data_dir / ".conversation_history.json"
+
+
+def test_default_history_preserves_legacy_working_directory_file(tmp_path, monkeypatch):
+    work_dir = tmp_path / "work"
+    work_dir.mkdir()
+    legacy = work_dir / ".conversation_history.json"
+    legacy.write_text("{}", encoding="utf-8")
+    monkeypatch.chdir(work_dir)
+    monkeypatch.setenv("LOCAL2_DATA_DIR", str(tmp_path / "user-data"))
+
+    svc = ConversationService()
+
+    assert svc._persist_path == legacy
+
+
 # ---------------------------------------------------------------------------
 # Basic history API
 # ---------------------------------------------------------------------------
