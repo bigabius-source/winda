@@ -239,6 +239,7 @@ class MemoryContext(BusMessage):
             capsules=p.get("capsules") or [],
             candidates=p.get("candidates") or [],
             attachments=p.get("attachments") or [],
+            pinned_facts=p.get("pinned_facts") or [],
             user_id=p.get("user_id") or envelope.metadata.get("user_id", "default"),
             native=bool(p.get("native", False)),
         )
