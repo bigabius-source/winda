@@ -82,9 +82,12 @@ class MemoryService:
                     limit=batch_size,
                     offset=offset,
                 )
-                ids = batch.get("ids") or []
-                metadatas = batch.get("metadatas") or []
-                if not ids:
+                ids = batch.get("ids")
+                metadatas = batch.get("metadatas")
+                if not isinstance(ids, list) or not ids:
+                    break
+                if not isinstance(metadatas, list):
+                    metadatas = [None] * len(ids)
                     break
                 update_ids = []
                 update_metadatas = []
