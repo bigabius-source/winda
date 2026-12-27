@@ -1,32 +1,13 @@
 """Config YAML read/write helpers for the settings REST API.
 
-Exposes a fixed set of allowed section names that map to config/*.yaml files.
-All reads and writes go through this module to prevent path traversal.
+Only an allow-listed set of config sections can be accessed. Reads and writes
+use the same ConfigManager/data directory as the runtime agents.
 """
-
 from __future__ import annotations
 
-import os
-from pathlib import Path
 from typing import Any
 
-import yaml
-
-# Resolve config/ relative to this file's location in src/local/api/.
-_CONFIG_DIR = Path(__file__).resolve().parent.parent.parent.parent / "config"
-
-
-class _BlockDumper(yaml.Dumper):
-    """YAML dumper that uses literal block scalar (|) for multiline strings."""
-
-
-def _str_representer(dumper: yaml.Dumper, data: str) -> yaml.ScalarNode:
-    if "\n" in data:
-        return dumper.represent_scalar("tag:yaml.org,2002:str", data, style="|")
-    return dumper.represent_scalar("tag:yaml.org,2002:str", data)
-
-
-_BlockDumper.add_representer(str, _str_representer)
+from local.config_loader import ConfigManager, get_config
 
 _ALLOWED_SECTIONS = frozenset({
     "generator",
@@ -48,42 +29,23 @@ def list_sections() -> list[str]:
 
 
 def read_section(name: str) -> dict[str, Any]:
-    """Return the parsed YAML for a config section.
-
-    Args:
-        name: One of the allowed section names.
-
-    Returns:
-        The parsed config dict, or {} if the file does not exist.
-
-    Raises:
-        ValueError: If name is not in the allowed set.
-    """
+    """Return the effective config, including bundled defaults."""
     _validate(name)
-    path = _CONFIG_DIR / f"{name}.yaml"
-    if not path.exists():
-        return {}
-    with open(path) as f:
-        return yaml.safe_load(f) or {}
+    return dict(get_config(name) or {})
 
 
 def write_section(name: str, data: dict[str, Any]) -> None:
-    """Write data to a config section YAML atomically.
+    """Merge a partial update into the effective config and persist it.
 
-    Args:
-        name: One of the allowed section names.
-        data: Dict to serialise. Must be YAML-safe.
-
-    Raises:
-        ValueError: If name is not in the allowed set.
+    ConfigManager.save writes to LOCAL2_DATA_DIR/config (or ~/.local2/config),
+    creates the directory, uses UTF-8, and refreshes the in-process cache.
     """
     _validate(name)
-    path = _CONFIG_DIR / f"{name}.yaml"
-    tmp = str(path) + ".tmp"
-    with open(tmp, "w") as f:
-        yaml.dump(data, f, Dumper=_BlockDumper, default_flow_style=False,
-                  allow_unicode=True, sort_keys=True)
-    os.replace(tmp, path)
+    if not isinstance(data, dict):
+        raise ValueError("Config section data must be an object.")
+    merged = dict(get_config(name) or {})
+    merged.update(data)
+    ConfigManager.save(name, merged)
 
 
 def _validate(name: str) -> None:
