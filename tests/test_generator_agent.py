@@ -353,3 +353,18 @@ class TestPublishStatus:
         agent._register_tool_schema({"function": {"name": "web_search", "description": "search"}})
         subjects = [c.args[0].subject for c in agent._pub.publish.call_args_list]
         assert "generator.status" in subjects
+
+
+class TestPinnedFactsIsolation:
+    def test_build_messages_uses_only_facts_passed_for_current_request(self):
+        agent = _make_agent(system_prompt="Be helpful.")
+        alice = [{"fact": "Alice private detail", "reason": ""}]
+        bob = [{"fact": "Bob private detail", "reason": ""}]
+
+        alice_messages = agent._build_messages("hi", None, pinned_facts=alice)
+        bob_messages = agent._build_messages("hi", None, pinned_facts=bob)
+
+        assert "Alice private detail" in alice_messages[0]["content"]
+        assert "Bob private detail" not in alice_messages[0]["content"]
+        assert "Bob private detail" in bob_messages[0]["content"]
+        assert "Alice private detail" not in bob_messages[0]["content"]
