@@ -11,6 +11,7 @@ import time
 from collections import OrderedDict
 
 from local.participants.participant import Participant
+from local.protocol.envelope import MessageEnvelope
 from local.protocol.messages import ToolCall
 from local.transport.bus_config import PROXY_BACKEND_ADDR, PROXY_FRONTEND_ADDR
 from local.transport.zmq_pubsub import ZmqPublisher, ZmqSubscriber
@@ -37,7 +38,7 @@ class ToolDispatcher(Participant):
         self._tool_timeout = tool_timeout
         self._pub = ZmqPublisher(PROXY_FRONTEND_ADDR, bind=False)
         self._result_sub = ZmqSubscriber(PROXY_BACKEND_ADDR, subscriptions=["tool.result."])
-        self._pending_results: OrderedDict[str, object] = OrderedDict()
+        self._pending_results: OrderedDict[str, MessageEnvelope] = OrderedDict()
         self._max_pending_results = 1000
 
     def execute(
