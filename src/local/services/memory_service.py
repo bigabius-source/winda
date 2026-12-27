@@ -328,7 +328,7 @@ class MemoryService:
     # Pinned fact store — always-injected user context
     # ------------------------------------------------------------------
 
-    def write_pinned(self, fact: str, reason: str = "") -> str:
+    def write_pinned(self, fact: str, reason: str = "", user_id: str = "default") -> str:
         """Upsert a pinned fact.
 
         Uses a content-hash ID so identical facts don't accumulate as
@@ -342,25 +342,26 @@ class MemoryService:
             The ChromaDB document ID for this fact.
         """
         import hashlib
-        doc_id = "pinned:" + hashlib.sha256(fact.encode()).hexdigest()[:16]
+        owner = user_id or "default"
+        doc_id = "pinned:" + hashlib.sha256((owner + "\0" + fact).encode()).hexdigest()[:16]
         embedding = self._embed_document(fact)
         self._collection.upsert(
             ids=[doc_id],
             documents=[fact],
             embeddings=[embedding],
-            metadatas=[{"type": "pinned", "fact": fact, "reason": reason, "timestamp": time.time()}],
+            metadatas=[{"type": "pinned", "user_id": owner, "fact": fact, "reason": reason, "timestamp": time.time()}],
         )
         logger.debug("MemoryService: upserted pinned fact %s", doc_id)
         return doc_id
 
-    def list_pinned(self) -> list[dict[str, Any]]:
+    def list_pinned(self, user_id: str = "default") -> list[dict[str, Any]]:
         """Return all pinned facts, newest first.
 
         Returns:
             List of dicts with keys ``fact`` (str) and ``reason`` (str).
         """
         result = self._collection.get(
-            where={"type": "pinned"},
+            where={"$and": [{"type": {"$eq": "pinned"}}, {"user_id": {"$eq": user_id or "default"}}]},
             include=["metadatas", "documents"],
         )
         ids   = result.get("ids") or []
