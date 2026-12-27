@@ -2,6 +2,7 @@
 
 from dataclasses import asdict
 import json
+import threading
 from typing import TYPE_CHECKING, Optional, Union
 import zmq
 
@@ -25,6 +26,7 @@ class ZmqPublisher:
         self.context = zmq.Context()
         self.socket = self.context.socket(zmq.PUB)
         self._sender_id = sender_id
+        self._send_lock = threading.Lock()
         if bind:
             self.socket.bind(address)
         else:
@@ -42,14 +44,19 @@ class ZmqPublisher:
                 envelope.metadata["user_id"] = user_id
         else:
             envelope = message
-        self.socket.send_multipart([
+        payload = [
             envelope.subject.encode(),
             json.dumps(asdict(envelope)).encode(),
-        ])
+        ]
+        # A PUB socket is not thread-safe. Gateway endpoints and WebSocket
+        # stream workers can publish through the same instance concurrently.
+        with self._send_lock:
+            self.socket.send_multipart(payload)
 
     def close(self) -> None:
-        self.socket.close()
-        self.context.term()
+        with self._send_lock:
+            self.socket.close()
+            self.context.term()
 
 
 class ZmqSubscriber:
