@@ -190,9 +190,7 @@ class ConversationService:
         entry = self._ensure_session(session_id, user_id)
         msgs = entry["messages"]
         msgs.extend(messages)
-        max_entries = _MAX_TURNS_PER_SESSION * 2
-        if len(msgs) > max_entries:
-            entry["messages"] = msgs[-max_entries:]
+        entry["messages"] = _trim_history(msgs)
         if not entry["title"]:
             entry["title"] = _derive_title(entry["messages"])
         entry["last_active"] = time.time()
