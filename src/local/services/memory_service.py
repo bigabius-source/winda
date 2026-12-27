@@ -25,6 +25,7 @@ import chromadb
 import ollama
 
 from local.config_loader import get_config
+from local.data_dir import resolve_chroma_path
 
 logger = logging.getLogger(__name__)
 
@@ -63,7 +64,7 @@ class MemoryService:
         cfg = get_config("memory")
         self._embed_model = embed_model or cfg.get("embed_model", "nomic-embed-text")
         self._n_results = n_results or cfg.get("n_results", 5)
-        path = chroma_path or cfg.get("chroma_path", ".chroma")
+        path = resolve_chroma_path(chroma_path or cfg.get("chroma_path", ".chroma"))
         name = collection_name or cfg.get("collection", "local_memory")
         self._client = chromadb.PersistentClient(path=path)
         self._collection = self._client.get_or_create_collection(name=name)
