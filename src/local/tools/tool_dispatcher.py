@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import logging
 import time
-from collections import OrderedDict
+import uuid
 
 from local.participants.participant import Participant
 from local.protocol.envelope import MessageEnvelope
@@ -38,8 +38,6 @@ class ToolDispatcher(Participant):
         self._tool_timeout = tool_timeout
         self._pub = ZmqPublisher(PROXY_FRONTEND_ADDR, bind=False)
         self._result_sub = ZmqSubscriber(PROXY_BACKEND_ADDR, subscriptions=["tool.result."])
-        self._pending_results: OrderedDict[str, MessageEnvelope] = OrderedDict()
-        self._max_pending_results = 1000
 
     def execute(
         self,
@@ -57,7 +55,7 @@ class ToolDispatcher(Participant):
         Args:
             name: Tool function name; normalized via _normalize() first.
             args: Tool arguments dict from the model's tool call.
-            correlation_id: Used to match the response envelope.
+            correlation_id: Parent query ID retained for API compatibility; each tool call gets a fresh internal ID.
             schemas: Current tool schema list; used for name normalization.
 
         Returns:
@@ -66,16 +64,14 @@ class ToolDispatcher(Participant):
         """
         name = self._normalize(name, schemas)
 
-        # A previous/parallel request may have delivered this result while we
-        # were waiting for a different correlation ID.
-        pending = self._pending_results.pop(correlation_id, None)
-        if pending is not None:
-            return pending.payload.get("result", ""), False
-
+        # A correlation ID identifies one tool invocation, not the whole user turn.
+        # This prevents a late result from an earlier tool call being mistaken for
+        # the result of the next tool call in the same generation.
+        tool_call_id = uuid.uuid4().hex
         self._pub.publish(
-            ToolCall(tool=name, args=args, correlation_id=correlation_id),
+            ToolCall(tool=name, args=args, correlation_id=tool_call_id),
             sender_id=self.id,
-            correlation_id=correlation_id,
+            correlation_id=tool_call_id,
             user_id=user_id,
         )
         deadline = time.monotonic() + self._tool_timeout
@@ -84,13 +80,11 @@ class ToolDispatcher(Participant):
             msg = self._result_sub.receive_with_timeout(remaining_ms)
             if msg is None:
                 break
-            if msg.correlation_id == correlation_id:
+            if msg.correlation_id == tool_call_id:
                 return msg.payload.get("result", ""), False
-            if msg.correlation_id:
-                self._pending_results[msg.correlation_id] = msg
-                self._pending_results.move_to_end(msg.correlation_id)
-                while len(self._pending_results) > self._max_pending_results:
-                    self._pending_results.popitem(last=False)
+            # Unrelated and late results are discarded. They cannot safely be
+            # replayed because every invocation has its own unique ID.
+
 
         logger.warning("ToolDispatcher: tool %r timed out after %ss", name, self._tool_timeout)
         return f"[tool timeout: {name!r} did not respond within {self._tool_timeout}s]", True
