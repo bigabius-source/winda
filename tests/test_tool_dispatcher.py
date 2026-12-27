@@ -1,0 +1,86 @@
+from __future__ import annotations
+
+from collections import deque
+from types import SimpleNamespace
+
+from local.tools.tool_dispatcher import ToolDispatcher
+
+
+class FakePublisher:
+    def __init__(self):
+        self.calls = []
+
+    def publish(self, message, **kwargs):
+        self.calls.append((message, kwargs))
+
+
+class FakeSubscriber:
+    def __init__(self, messages):
+        self.messages = deque(messages)
+
+    def receive_with_timeout(self, _timeout_ms):
+        return self.messages.popleft() if self.messages else None
+
+
+def _result(correlation_id: str, result: str):
+    return SimpleNamespace(correlation_id=correlation_id, payload={"result": result})
+
+
+def test_late_result_from_previous_tool_call_is_not_reused(monkeypatch):
+    monkeypatch.setattr("local.tools.tool_dispatcher.get_config", lambda _name: {"id": "test"})
+    dispatcher = ToolDispatcher.__new__(ToolDispatcher)
+    dispatcher._tool_timeout = 1
+    dispatcher._pub = FakePublisher()
+    dispatcher._result_sub = FakeSubscriber([])
+    schemas = [{"function": {"name": "web_fetch"}}]
+
+    # The subscriber sees an old response first, then the response to this call.
+    dispatcher._result_sub = FakeSubscriber([
+        _result("parent-query-id", "STALE_SEARCH_RESULT"),
+    ])
+
+    # Publish callback supplies the invocation ID used by the matching response.
+    original_publish = dispatcher._pub.publish
+
+    def publish(message, **kwargs):
+        original_publish(message, **kwargs)
+        dispatcher._result_sub.messages.append(
+            _result(kwargs["correlation_id"], "CURRENT_FETCH_RESULT")
+        )
+
+    dispatcher._pub.publish = publish
+    result, timed_out = dispatcher.execute(
+        "web_fetch", {"url": "https://example.com"}, "parent-query-id", schemas
+    )
+
+    assert result == "CURRENT_FETCH_RESULT"
+    assert timed_out is False
+    assert len(dispatcher._pub.calls) == 1
+    message, kwargs = dispatcher._pub.calls[0]
+    assert message.tool == "web_fetch"
+    assert kwargs["correlation_id"] != "parent-query-id"
+    assert message.correlation_id == kwargs["correlation_id"]
+
+
+def test_each_tool_invocation_publishes_a_new_call_id(monkeypatch):
+    monkeypatch.setattr("local.tools.tool_dispatcher.get_config", lambda _name: {"id": "test"})
+    dispatcher = ToolDispatcher.__new__(ToolDispatcher)
+    dispatcher._tool_timeout = 1
+    dispatcher._pub = FakePublisher()
+    dispatcher._result_sub = FakeSubscriber([])
+
+    def publish(message, **kwargs):
+        dispatcher._pub.calls.append((message, kwargs))
+        dispatcher._result_sub.messages.append(
+            _result(kwargs["correlation_id"], "ok")
+        )
+
+    dispatcher._pub.publish = publish
+    schemas = [{"function": {"name": "web_search"}}]
+
+    assert dispatcher.execute("web_search", {"query": "a"}, "same-query", schemas)[0] == "ok"
+    assert dispatcher.execute("web_search", {"query": "b"}, "same-query", schemas)[0] == "ok"
+
+    ids = [kwargs["correlation_id"] for _, kwargs in dispatcher._pub.calls]
+    assert len(ids) == 2
+    assert ids[0] != ids[1]
