@@ -56,6 +56,9 @@ class WebSearchTool(BaseTool):
     def _search(self, query: str) -> str:
         if self._provider == "mock":
             return self._mock_search(query)
+        if self._provider in ("noapi_google", "google"):
+            from local.tools.google_search import google_search
+            return google_search(query, self._max_results, self._timeout)
         if self._provider == "searxng":
             return self._searxng_search(query)
         raise ValueError(f"Unknown search provider: {self._provider!r}")
