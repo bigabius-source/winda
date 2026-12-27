@@ -31,3 +31,19 @@ def test_absolute_chroma_path_is_preserved(tmp_path, monkeypatch):
     absolute = tmp_path / "custom-store"
 
     assert resolve_chroma_path(absolute) == absolute
+
+
+def test_relative_chroma_path_finds_repository_root_legacy_database(tmp_path, monkeypatch):
+    repo_root = tmp_path / "repo"
+    fake_module = repo_root / "src" / "local" / "data_dir.py"
+    fake_module.parent.mkdir(parents=True)
+    fake_module.touch()
+    legacy = repo_root / ".chroma"
+    legacy.mkdir()
+    other_cwd = tmp_path / "elsewhere"
+    other_cwd.mkdir()
+    monkeypatch.chdir(other_cwd)
+    monkeypatch.setattr("local.data_dir.__file__", str(fake_module))
+    monkeypatch.setattr("local.data_dir.get_data_dir", lambda: tmp_path / "user-data")
+
+    assert resolve_chroma_path(".chroma") == legacy.resolve()
