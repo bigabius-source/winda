@@ -45,7 +45,7 @@ export const initialChatStreamState: ChatStreamState = {
 export type ChatStreamAction =
   | GatewayEvent
   | ToolTransitionEvent
-  | { type: "load_history"; messages: ChatMessage[] }
+  | { type: "load_history"; messages: ChatMessage[]; tokenCount?: number }
   | { type: "query_sent"; message: ChatMessage }
   | { type: "clear_toast" };
 
@@ -165,7 +165,7 @@ export function chatStreamReducer(
 
     // any -> idle
     case "load_history":
-      return { ...initialChatStreamState, messages: action.messages };
+      return { ...initialChatStreamState, messages: action.messages, tokenCount: action.tokenCount ?? 0 };
 
     case "library_ingest_started":
       return { ...state, toast: `⟳ Ingesting ${action.filename} into ${action.collection}…` };
