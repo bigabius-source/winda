@@ -642,8 +642,6 @@ def test_browser_endpoint_restarts_verified_owned_process_with_stale_cdp(tmp_pat
 
     monkeypatch.setattr(google_search_module.os, "kill", fake_kill)
     monkeypatch.setattr(google_search_module, "_find_browser", lambda: "chrome")
-    monkeypatch.setattr(google_search_module, "_free_port", lambda: 9333)
-
     class FakeProcess:
         pid = 23456
 
@@ -659,10 +657,18 @@ def test_browser_endpoint_restarts_verified_owned_process_with_stale_cdp(tmp_pat
         def kill(self):
             return None
 
+    def fake_popen(command, **kwargs):
+        assert "--remote-debugging-port=0" in command
+        (profile / "DevToolsActivePort").write_text(
+            "9333" + chr(10) + "/devtools/browser/fake-id" + chr(10),
+            encoding="ascii",
+        )
+        return FakeProcess()
+
     monkeypatch.setattr(
         google_search_module.subprocess,
         "Popen",
-        lambda command, **kwargs: FakeProcess(),
+        fake_popen,
     )
 
     assert google_search_module._browser_endpoint() == "http://127.0.0.1:9333"
