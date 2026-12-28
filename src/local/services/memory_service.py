@@ -388,7 +388,30 @@ class MemoryService:
         """
         import hashlib
         owner = user_id or "default"
-        doc_id = "pinned:" + hashlib.sha256((owner + "\0" + fact).encode()).hexdigest()[:16]
+        deterministic_id = "pinned:" + hashlib.sha256((owner + "\0" + fact).encode()).hexdigest()[:16]
+
+        # Reuse an existing exact fact before creating the new-format ID. This
+        # keeps legacy IDs stable after migration and prevents duplicate pinned
+        # entries when a migrated fact is saved again.
+        existing = self._collection.get(
+            where={"$and": [
+                {"type": {"$eq": "pinned"}},
+                {"user_id": {"$eq": owner}},
+            ]},
+            include=["documents"],
+        )
+        existing_ids = existing.get("ids")
+        existing_docs = existing.get("documents")
+        if not isinstance(existing_ids, list):
+            existing_ids = []
+        if not isinstance(existing_docs, list):
+            existing_docs = []
+        matching_ids = [
+            item_id for item_id, document in zip(existing_ids, existing_docs)
+            if document == fact
+        ]
+        doc_id = matching_ids[0] if matching_ids else deterministic_id
+
         embedding = self._embed_document(fact)
         self._collection.upsert(
             ids=[doc_id],
@@ -396,6 +419,8 @@ class MemoryService:
             embeddings=[embedding],
             metadatas=[{"type": "pinned", "user_id": owner, "fact": fact, "reason": reason, "timestamp": time.time()}],
         )
+        if len(matching_ids) > 1:
+            self._collection.delete(ids=matching_ids[1:])
         logger.debug("MemoryService: upserted pinned fact %s", doc_id)
         return doc_id
 
