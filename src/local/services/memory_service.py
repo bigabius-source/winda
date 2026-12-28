@@ -172,6 +172,8 @@ class MemoryService:
             "timestamp": time.time(),
             "user_id": (metadata or {}).get("user_id") or "default",
         }
+        if metadata and metadata.get("query_id"):
+            meta["query_id"] = str(metadata["query_id"])
         if metadata:
             intent = metadata.get("intent", "")
             entities = metadata.get("entities", [])
