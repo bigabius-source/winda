@@ -312,6 +312,7 @@ async def get_session(session_id: str) -> JSONResponse:
                 rubric_name = meta.get("critic_rubric") or ""
                 rubric_text = meta.get("critic_rubric_text") or ""
                 engram_id = engram.get("id")
+            turn_query_id = pending_query_id
             pending_query_id = None
             sources_out = [
                 source
