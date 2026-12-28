@@ -1,8 +1,10 @@
 """Tests for the visible CDP Google Search adapter."""
 from unittest.mock import AsyncMock, patch
 import asyncio
+import json
 from types import SimpleNamespace
 
+import local.tools.google_search as google_search_module
 from local.tools.google_search import (
     _google_intervention_status, _is_captcha, _parse_results_payload, _resolve_google_redirect, google_search,
 )
@@ -101,3 +103,25 @@ def test_google_redirect_is_resolved_without_following_external_destination():
     assert result == "https://example.com/real-page"
     assert request.call[1]["max_redirects"] == 0
     assert request.call[1]["timeout"] == 5000
+
+
+
+def test_browser_endpoint_recovers_saved_chromium_after_winda_restart(tmp_path, monkeypatch):
+    profile = tmp_path / "google-browser-profile"
+    profile.mkdir()
+    (profile / "winda-cdp.json").write_text(
+        json.dumps({"pid": 12345, "port": 9222}), encoding="utf-8"
+    )
+    monkeypatch.setattr(google_search_module, "get_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(google_search_module, "_PROCESS", None)
+    monkeypatch.setattr(google_search_module, "_PORT", None)
+    monkeypatch.setattr(google_search_module, "_PID", None)
+    monkeypatch.setattr(google_search_module, "_pid_is_running", lambda pid: pid == 12345)
+    monkeypatch.setattr(google_search_module, "_cdp_is_alive", lambda port: port == 9222)
+
+    endpoint = google_search_module._browser_endpoint()
+
+    assert endpoint == "http://127.0.0.1:9222"
+    assert google_search_module._PROCESS is None
+    assert google_search_module._PID == 12345
+    assert google_search_module._PORT == 9222
