@@ -19,6 +19,7 @@ vi.mock("react", () => ({
 import { useWebSocket } from "./useWebSocket";
 
 class FakeWebSocket {
+  static readonly instances: FakeWebSocket[] = [];
   static readonly CLOSING = 2;
   static readonly OPEN = 1;
 
@@ -30,12 +31,15 @@ class FakeWebSocket {
   onerror: (() => void) | null = null;
   onmessage: ((event: MessageEvent) => void) | null = null;
 
-  constructor(readonly url: string) {}
+  constructor(readonly url: string) {
+    FakeWebSocket.instances.push(this);
+  }
 }
 
 describe("useWebSocket", () => {
   beforeEach(() => {
     mocks.effects = [];
+    FakeWebSocket.instances = [];
     vi.stubGlobal("WebSocket", FakeWebSocket);
   });
 
@@ -53,22 +57,21 @@ describe("useWebSocket", () => {
     const firstCleanup = firstEffect.effect as () => void;
 
     firstEffect.effect();
-    const firstSocket = (globalThis.WebSocket as unknown as typeof FakeWebSocket);
-    expect(firstSocket).toBeDefined();
+    const firstInstance = FakeWebSocket.instances[0];
+    expect(firstInstance).toBeDefined();
+    expect(firstInstance.url).toBe(firstUrl);
 
     // A URL change causes React to run the old effect cleanup before the new effect.
     firstCleanup();
-    const firstInstance = (FakeWebSocket as unknown as { instances?: FakeWebSocket[] }).instances?.[0];
-    if (firstInstance) {
-      expect(firstInstance.close).toHaveBeenCalledWith(
-        1000,
-        "Chat session changed or component unmounted",
-      );
-    }
+    expect(firstInstance.close).toHaveBeenCalledWith(
+      1000,
+      "Chat session changed or component unmounted",
+    );
 
     useWebSocket(secondUrl);
     const secondEffect = mocks.effects[1];
     expect(secondEffect.dependencies).toEqual([secondUrl]);
     secondEffect.effect();
+    expect(FakeWebSocket.instances[1].url).toBe(secondUrl);
   });
 });
