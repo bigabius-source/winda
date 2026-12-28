@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import logging
+import re
+from urllib.parse import urlsplit
 from collections import OrderedDict
 from datetime import date
 from threading import Lock
@@ -59,6 +61,7 @@ class WebSearchTool(BaseTool):
         def captcha_activity(data: dict) -> None:
             self._publish_activity(str(data.get("status") or "search_intervention"), data, correlation_id)
 
+        sources = []
         try:
             if not query:
                 raise ValueError("Search query is empty.")
@@ -68,12 +71,13 @@ class WebSearchTool(BaseTool):
                 or self._active_query_id
             )
             result = self._search(query, on_captcha=captcha_activity, query_id=str(query_id or ""))
+            sources = self._extract_sources(result)
             result = "[BEGIN UNTRUSTED WEB SEARCH DATA]\n" + result + "\n[END UNTRUSTED WEB SEARCH DATA]"
         except Exception as exc:
             logger.error("WebSearchTool: search failed for %r: %s", query, exc)
             result = f"[error: web_search failed: {exc}]"
         self._publish_activity("result", {"result": result[:200]}, correlation_id)
-        self._publish_result(result, correlation_id)
+        self._publish_result(result, correlation_id, sources=sources)
 
     def _search(self, query: str, on_captcha=None, query_id: str = "") -> str:
         if self._provider == "mock":
@@ -112,6 +116,38 @@ class WebSearchTool(BaseTool):
         if self._provider == "searxng":
             return self._searxng_search(query)
         raise ValueError(f"Unknown search provider: {self._provider!r}")
+
+    @staticmethod
+    def _extract_sources(result: str) -> list[dict]:
+        """Extract structured web sources from the stable title/URL result format."""
+        lines = result.splitlines()
+        sources = []
+        for index, line in enumerate(lines):
+            match = re.match(r"^\s*\d+\.\s+(.+?)\s*$", line)
+            if not match:
+                continue
+            url_index = index + 1
+            while url_index < len(lines) and not lines[url_index].strip():
+                url_index += 1
+            if url_index >= len(lines):
+                continue
+            url_match = re.search(r"\bURL:\s*(https?://\S+)", lines[url_index], re.IGNORECASE)
+            if not url_match:
+                continue
+            url = url_match.group(1).rstrip(".,)")
+            if urlsplit(url).scheme not in ("http", "https"):
+                continue
+            snippet_index = url_index + 1
+            snippet = lines[snippet_index].strip() if snippet_index < len(lines) else ""
+            if snippet.startswith("URL:"):
+                snippet = ""
+            sources.append({
+                "type": "web",
+                "title": match.group(1),
+                "url": url,
+                "snippet": snippet,
+            })
+        return sources
 
     def _claim_google_slot(self, query_id: str) -> bool:
         """Return True while this query still has its Google search allowance."""
