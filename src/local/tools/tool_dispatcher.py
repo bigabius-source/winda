@@ -35,6 +35,7 @@ class ToolDispatcher(Participant):
                 declaring a timeout.
         """
         self._tool_timeout = tool_timeout
+        self._last_sources: list = []
         self._pub = ZmqPublisher(PROXY_FRONTEND_ADDR, bind=False)
         self._result_sub = ZmqSubscriber(PROXY_BACKEND_ADDR, subscriptions=["tool.result."])
 
@@ -67,11 +68,13 @@ class ToolDispatcher(Participant):
         # This prevents a late result from an earlier tool call being mistaken for
         # the result of the next tool call in the same generation.
         tool_call_id = uuid.uuid4().hex
+        self._last_sources = []
         self._pub.publish(
-            ToolCall(tool=name, args=args, correlation_id=tool_call_id),
+            ToolCall(tool=name, args=args, correlation_id=tool_call_id, query_id=correlation_id),
             sender_id=self.id,
             correlation_id=tool_call_id,
             user_id=user_id,
+            metadata={"query_id": correlation_id},
         )
         deadline = time.monotonic() + self._tool_timeout
         while time.monotonic() < deadline:
@@ -80,6 +83,7 @@ class ToolDispatcher(Participant):
             if msg is None:
                 break
             if msg.correlation_id == tool_call_id:
+                self._last_sources = msg.payload.get("sources") or []
                 return msg.payload.get("result", ""), False
             # Unrelated and late results are discarded. They cannot safely be
             # replayed because every invocation has its own unique ID.
