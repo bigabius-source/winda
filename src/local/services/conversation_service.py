@@ -105,6 +105,9 @@ class ConversationService:
         """
         self._lock = threading.RLock()
         self._operation_locks: dict[str, threading.Lock] = {}
+        # Includes both the holder and threads waiting to enter each lock.
+        # A lock must not be replaced while any caller still holds a reference.
+        self._operation_lock_users: dict[str, int] = {}
         self._revision_counter = 0
         self._revisions: dict[str, int] = {}
         self._sessions: OrderedDict[str, dict] = OrderedDict()
@@ -186,7 +189,10 @@ class ConversationService:
                 self._revisions.pop(evicted_session_id, None)
                 self._biscuits.pop(evicted_session_id, None)
                 old_lock = self._operation_locks.get(evicted_session_id)
-                if old_lock is None or not old_lock.locked():
+                if (
+                    self._operation_lock_users.get(evicted_session_id, 0) == 0
+                    and (old_lock is None or not old_lock.locked())
+                ):
                     self._operation_locks.pop(evicted_session_id, None)
             self._sessions[session_id] = {
                 "messages": [],
@@ -208,8 +214,26 @@ class ConversationService:
             return
         with self._lock:
             operation_lock = self._operation_locks.setdefault(session_id, threading.Lock())
-        with operation_lock:
-            yield
+            self._operation_lock_users[session_id] = (
+                self._operation_lock_users.get(session_id, 0) + 1
+            )
+        try:
+            with operation_lock:
+                yield
+        finally:
+            with self._lock:
+                remaining_users = self._operation_lock_users.get(session_id, 1) - 1
+                if remaining_users > 0:
+                    self._operation_lock_users[session_id] = remaining_users
+                else:
+                    self._operation_lock_users.pop(session_id, None)
+                    # A deleted/evicted session's lock is retired only after
+                    # every holder and waiter has left the shared lock.
+                    if (
+                        session_id not in self._sessions
+                        and self._operation_locks.get(session_id) is operation_lock
+                    ):
+                        self._operation_locks.pop(session_id, None)
 
     # ------------------------------------------------------------------
     # Public API
@@ -316,7 +340,7 @@ class ConversationService:
         self._sessions.pop(session_id, None)
         self._revisions.pop(session_id, None)
         self._biscuits.pop(session_id, None)
-        self._operation_locks.pop(session_id, None)
+        # session_operation retires the lock after its final holder/waiter exits.
         self._save()
 
     @_synchronized
@@ -383,17 +407,19 @@ class ConversationService:
         self._sessions.move_to_end(session_id)
         self._save()
 
-    @_synchronized
     def clear(self, session_id: str | None) -> None:
-        """Remove all history for a session."""
+        """Wait for active session work, then remove all history for the session."""
         if session_id:
-            self._sessions.pop(session_id, None)
-            self._revisions.pop(session_id, None)
-            self._biscuits.pop(session_id, None)
-            operation_lock = self._operation_locks.get(session_id)
-            if operation_lock is None or not operation_lock.locked():
-                self._operation_locks.pop(session_id, None)
-            self._save()
+            with self.session_operation(session_id):
+                self._clear_session_locked(session_id)
+
+    @_synchronized
+    def _clear_session_locked(self, session_id: str) -> None:
+        self._sessions.pop(session_id, None)
+        self._revisions.pop(session_id, None)
+        self._biscuits.pop(session_id, None)
+        # session_operation retires the lock after its final holder/waiter exits.
+        self._save()
 
     # ------------------------------------------------------------------
     # Context biscuit — per-turn provenance (capsules, persona)

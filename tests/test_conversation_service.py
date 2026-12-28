@@ -169,6 +169,121 @@ class TestDeleteSession:
         assert len(svc.get_history("s2")) == 2
 
 
+    def test_delete_keeps_one_lock_for_operations_already_waiting(self):
+        import threading
+
+        svc = _svc()
+        svc.append_turn("s1", "q", "a")
+
+        class TicketLock:
+            def __init__(self):
+                self.condition = threading.Condition()
+                self.next_ticket = 0
+                self.serving = 0
+                self.is_locked = False
+                self.ticket_started = [threading.Event() for _ in range(4)]
+
+            def __enter__(self):
+                with self.condition:
+                    ticket = self.next_ticket
+                    self.next_ticket += 1
+                    self.ticket_started[ticket].set()
+                    while ticket != self.serving or self.is_locked:
+                        self.condition.wait()
+                    self.is_locked = True
+                return self
+
+            def __exit__(self, *_exc):
+                with self.condition:
+                    self.is_locked = False
+                    self.serving += 1
+                    self.condition.notify_all()
+
+            def locked(self):
+                with self.condition:
+                    return self.is_locked
+
+        lock = TicketLock()
+        svc._operation_locks["s1"] = lock
+        first_entered = threading.Event()
+        release_first = threading.Event()
+        waiter_entered = threading.Event()
+        release_waiter = threading.Event()
+        fourth_entered = threading.Event()
+        release_fourth = threading.Event()
+        delete_body_entered = threading.Event()
+        release_delete = threading.Event()
+
+        original_delete = svc._delete_session_locked
+
+        def delayed_delete(session_id):
+            original_delete(session_id)
+            delete_body_entered.set()
+            assert release_delete.wait(2)
+
+        svc._delete_session_locked = delayed_delete
+
+        def hold_first():
+            with svc.session_operation("s1"):
+                first_entered.set()
+                assert release_first.wait(2)
+
+        def wait_for_delete():
+            svc.delete_session("s1")
+
+        def hold_waiter():
+            with svc.session_operation("s1"):
+                waiter_entered.set()
+                assert release_waiter.wait(2)
+
+        def hold_fourth():
+            with svc.session_operation("s1"):
+                fourth_entered.set()
+                assert release_fourth.wait(2)
+
+        first = threading.Thread(target=hold_first)
+        delete = threading.Thread(target=wait_for_delete)
+        waiter = threading.Thread(target=hold_waiter)
+        fourth = threading.Thread(target=hold_fourth)
+
+        first.start()
+        assert first_entered.wait(1)
+        delete.start()
+        assert lock.ticket_started[1].wait(1)
+        waiter.start()
+        assert lock.ticket_started[2].wait(1)
+
+        with svc._lock:
+            assert svc._operation_lock_users["s1"] == 3
+
+        release_first.set()
+        assert delete_body_entered.wait(1)
+        with svc._lock:
+            assert svc._operation_locks["s1"] is lock
+            assert svc._operation_lock_users["s1"] == 2
+
+        release_delete.set()
+        assert waiter_entered.wait(1)
+        with svc._lock:
+            assert svc._operation_locks["s1"] is lock
+            assert svc._operation_lock_users["s1"] == 1
+
+        fourth.start()
+        assert lock.ticket_started[3].wait(1)
+        assert not fourth_entered.is_set()
+        release_waiter.set()
+        assert fourth_entered.wait(1)
+        release_fourth.set()
+
+        for thread in (first, delete, waiter, fourth):
+            thread.join(timeout=2)
+            assert not thread.is_alive()
+
+        assert svc.get_history("s1") == []
+        assert "s1" not in svc._operation_locks
+        assert "s1" not in svc._operation_lock_users
+
+
 # ---------------------------------------------------------------------------
 # Schema migration (old list format)
 # ---------------------------------------------------------------------------
