@@ -172,7 +172,6 @@ class WebFetchTool(BaseTool):
         self._publish_result(result, correlation_id)
 
     def _fetch(self, url: str) -> str:
-        import httpx
         from bs4 import BeautifulSoup
 
         current_url = url.strip()
