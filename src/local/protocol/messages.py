@@ -10,6 +10,7 @@ includes the tool name (e.g. tool.call.web_search).
 """
 from __future__ import annotations
 
+import math
 import uuid
 from dataclasses import asdict, dataclass, field
 from typing import Any, ClassVar
@@ -40,6 +41,25 @@ from local.protocol.subjects import (
     USER_CONTEXT_UPDATED,
     USER_FEEDBACK,
 )
+
+
+def _parse_monotonic_deadline(value: Any) -> float | None:
+    """Validate an optional monotonic deadline received over the bus.
+
+    Missing deadlines remain supported for older clients. A supplied malformed
+    value must fail closed rather than silently disabling request time limits.
+    """
+    if value is None:
+        return None
+    if type(value) not in (int, float):
+        raise ValueError("deadline must be a finite number")
+    try:
+        deadline = float(value)
+    except (OverflowError, TypeError, ValueError) as exc:
+        raise ValueError("deadline must be a finite number") from exc
+    if not math.isfinite(deadline):
+        raise ValueError("deadline must be a finite number")
+    return deadline
 
 
 # ---------------------------------------------------------------------------
@@ -100,7 +120,7 @@ class QueryReceived(BusMessage):
             attachments=p.get("attachments") or [],
             user_id=p.get("user_id") or envelope.metadata.get("user_id", "default"),
             native=bool(p.get("native", False)),
-            deadline=p.get("deadline"),
+            deadline=_parse_monotonic_deadline(p.get("deadline")),
         )
 
 
@@ -244,7 +264,7 @@ class MemoryContext(BusMessage):
             pinned_facts=p.get("pinned_facts") or [],
             user_id=p.get("user_id") or envelope.metadata.get("user_id", "default"),
             native=bool(p.get("native", False)),
-            deadline=p.get("deadline"),
+            deadline=_parse_monotonic_deadline(p.get("deadline")),
         )
 
 
