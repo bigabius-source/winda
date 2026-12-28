@@ -162,6 +162,10 @@ class LoCALSession:
                 yield msg
                 if msg.subject == RESPONSE_GENERATION:
                     response_received = True
+                    # CriticAgent intentionally skips failed generations, so
+                    # there can be no critique event to wait for on this path.
+                    if msg.payload.get("error"):
+                        return
                     trail_deadline = time.monotonic() + _CRITIQUE_TRAIL_SECONDS
                     while time.monotonic() < trail_deadline and (cancel_event is None or not cancel_event.is_set()):
                         trail = sub.receive_with_timeout(200)

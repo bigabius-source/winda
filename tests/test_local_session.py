@@ -112,6 +112,62 @@ def test_stream_emits_explicit_timeout_response(monkeypatch):
     assert "timed out" in events[0].payload["answer"]
 
 
+def test_stream_returns_immediately_after_error_response_without_waiting_for_critique(monkeypatch):
+    publisher = FakePublisher()
+
+    class ErrorResponseSubscriber:
+        def __init__(self, _address, subscriptions, bind=False):
+            self.receive_count = 0
+
+        def receive_with_timeout(self, _timeout_ms):
+            self.receive_count += 1
+            if self.receive_count == 1:
+                probe = next(
+                    message for message in reversed(publisher.messages)
+                    if message.subject == TRANSPORT_PROBE
+                )
+                return MessageEnvelope.create(
+                    message_type="transport_probe",
+                    subject=TRANSPORT_PROBE,
+                    sender_id="proxy",
+                    payload={},
+                    correlation_id=probe.correlation_id,
+                )
+            if self.receive_count == 2:
+                return MessageEnvelope.create(
+                    message_type="response",
+                    subject=RESPONSE_GENERATION,
+                    sender_id="generator",
+                    payload={
+                        "query": "question",
+                        "answer": "[error: generation failed]",
+                        "query_id": "query-error",
+                        "error": True,
+                    },
+                    correlation_id="query-error",
+                )
+            return None
+
+        def close(self):
+            pass
+
+    subscriber = ErrorResponseSubscriber("unused", [])
+    monkeypatch.setattr(local_session, "ZmqSubscriber", lambda *_args, **_kwargs: subscriber)
+    monkeypatch.setattr(local_session, "_CRITIQUE_TRAIL_SECONDS", 0.02)
+    session = local_session.LoCALSession(publisher, session_id="session-1")
+
+    events = list(session.stream("question", query_id="query-error"))
+
+    assert len(events) == 1
+    assert events[0].subject == RESPONSE_GENERATION
+    assert events[0].payload["error"] is True
+    assert subscriber.receive_count == 2
+    assert [message.subject for message in publisher.messages] == [
+        TRANSPORT_PROBE,
+        QUERY_RECEIVED,
+    ]
+
+
 def test_session_observes_all_chat_tool_events_and_context_updates():
     from local.protocol.subjects import (
         AGENT_TRANSITION,
