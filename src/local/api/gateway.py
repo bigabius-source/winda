@@ -23,6 +23,8 @@ import asyncio
 import logging
 import math
 import threading
+import time
+import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any, Optional
@@ -36,6 +38,7 @@ from local.api.settings_api import list_sections, read_section, write_section
 from local.api.ws_bridge import CHAT_NOTIFICATIONS, translate, translate_for_session
 from local.protocol.envelope import MessageEnvelope
 from local.protocol.messages import CompactionRequest, ConfigReload, UserFeedback
+from local.protocol.subjects import TRANSPORT_PROBE
 from local.session.local_session import LoCALSession
 from local.config_loader import get_config
 from local.services.conversation_service import ConversationService
@@ -43,6 +46,37 @@ from local.transport.bus_config import PROXY_BACKEND_ADDR, PROXY_FRONTEND_ADDR
 from local.transport.zmq_pubsub import ZmqPublisher, ZmqSubscriber
 
 logger = logging.getLogger(__name__)
+
+_NOTIFICATION_PROBE_TIMEOUT_SECONDS = 3.0
+_NOTIFICATION_PROBE_INTERVAL_MS = 100
+
+
+def _wait_for_notification_subscription(subscriber, publisher, session_id: str, stop_event) -> bool:
+    """Wait until the notification SUB subscription has propagated through the proxy."""
+    probe_id = uuid.uuid4().hex
+    probe = MessageEnvelope.create(
+        message_type="transport_probe",
+        subject=TRANSPORT_PROBE,
+        sender_id="ws-notification-listener",
+        payload={"session_id": session_id},
+        correlation_id=probe_id,
+        metadata={"session_id": session_id},
+    )
+    deadline = time.monotonic() + _NOTIFICATION_PROBE_TIMEOUT_SECONDS
+    while not stop_event.is_set() and time.monotonic() < deadline:
+        publisher.publish(probe)
+        remaining_ms = max(1, int((deadline - time.monotonic()) * 1000))
+        reply = subscriber.receive_with_timeout(
+            min(_NOTIFICATION_PROBE_INTERVAL_MS, remaining_ms)
+        )
+        if (
+            reply is not None
+            and reply.subject == TRANSPORT_PROBE
+            and reply.correlation_id == probe_id
+        ):
+            return True
+    return False
+
 
 def _positive_float(value, default: float) -> float:
     try:
@@ -126,11 +160,23 @@ async def ws_chat(websocket: WebSocket, session_id: str) -> None:
     stop_notif = threading.Event()
 
     def _notif_listener() -> None:
-        sub = ZmqSubscriber(PROXY_BACKEND_ADDR, subscriptions=_ASYNC_SUBJECTS, bind=False)
+        sub = ZmqSubscriber(
+            PROXY_BACKEND_ADDR,
+            subscriptions=[*_ASYNC_SUBJECTS, TRANSPORT_PROBE],
+            bind=False,
+        )
         try:
             while not stop_notif.is_set():
+                if _wait_for_notification_subscription(sub, publisher, session_id, stop_notif):
+                    break
+                if not stop_notif.is_set():
+                    logger.warning(
+                        "ws_chat: notification subscription not ready for session %s; retrying",
+                        session_id,
+                    )
+            while not stop_notif.is_set():
                 env = sub.receive_with_timeout(300)
-                if env is not None:
+                if env is not None and env.subject != TRANSPORT_PROBE:
                     asyncio.run_coroutine_threadsafe(notif_queue.put(env), loop)
         finally:
             sub.close()

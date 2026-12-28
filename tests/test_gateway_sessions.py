@@ -87,3 +87,66 @@ def test_get_session_returns_404_for_unknown_session(monkeypatch):
     with pytest.raises(HTTPException) as exc:
         asyncio.run(gateway.get_session("missing"))
     assert exc.value.status_code == 404
+
+
+def test_notification_subscriber_waits_for_its_own_probe_echo():
+    from local.protocol.envelope import MessageEnvelope
+    from local.protocol.subjects import TRANSPORT_PROBE
+    import threading
+
+    class Publisher:
+        def __init__(self):
+            self.messages = []
+
+        def publish(self, message):
+            self.messages.append(message)
+
+    class Subscriber:
+        def __init__(self, publisher):
+            self.publisher = publisher
+
+        def receive_with_timeout(self, timeout_ms):
+            probe = self.publisher.messages[-1]
+            return MessageEnvelope.create(
+                message_type="transport_probe",
+                subject=TRANSPORT_PROBE,
+                sender_id="proxy",
+                payload={"session_id": "session-1"},
+                correlation_id=probe.correlation_id,
+                metadata={"session_id": "session-1"},
+            )
+
+    publisher = Publisher()
+    subscriber = Subscriber(publisher)
+    assert gateway._wait_for_notification_subscription(
+        subscriber, publisher, "session-1", threading.Event()
+    )
+    assert publisher.messages[0].subject == TRANSPORT_PROBE
+
+
+def test_notification_subscriber_does_not_accept_an_unrelated_probe(monkeypatch):
+    from local.protocol.envelope import MessageEnvelope
+    from local.protocol.subjects import TRANSPORT_PROBE
+    import threading
+
+    class Publisher:
+        def publish(self, message):
+            self.message = message
+
+    class Subscriber:
+        def receive_with_timeout(self, timeout_ms):
+            return MessageEnvelope.create(
+                message_type="transport_probe",
+                subject=TRANSPORT_PROBE,
+                sender_id="another-listener",
+                payload={"session_id": "session-1"},
+                correlation_id="different-probe",
+                metadata={"session_id": "session-1"},
+            )
+
+    ticks = iter([0.0, 4.0])
+    monkeypatch.setattr(gateway.time, "monotonic", lambda: next(ticks))
+    publisher = Publisher()
+    assert not gateway._wait_for_notification_subscription(
+        Subscriber(), publisher, "session-1", threading.Event()
+    )
