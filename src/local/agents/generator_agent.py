@@ -508,6 +508,14 @@ class GeneratorAgent(BaseAgent):
         self._options["temperature"] = cfg.get("temperature", self._options.get("temperature", 1.0))
         self._options["top_p"] = cfg.get("top_p", self._options.get("top_p", 0.95))
         self._options["top_k"] = cfg.get("top_k", self._options.get("top_k", 64))
+        self._max_tool_iters = int(cfg.get("max_tool_iterations", self._max_tool_iters))
+        self._tool_timeout = float(cfg.get("tool_timeout", self._tool_timeout))
+        if hasattr(self._tool_dispatcher, "_tool_timeout"):
+            self._tool_dispatcher._tool_timeout = self._tool_timeout
+        self._native_system_prompt = cfg.get("native_system_prompt", self._native_system_prompt) or ""
+        self._native_tool_names = set(cfg.get("native_tools") or self._native_tool_names)
+        self._post_tool_prefill = cfg.get("post_tool_think_prefill", self._post_tool_prefill)
+        self._tool_schemas = cfg.get("tools") or self._tool_schemas
         self._think = bool(cfg.get("think", self._think))
         new_ollama_timeout = float(cfg.get("ollama_timeout", self._ollama_timeout))
         if new_ollama_timeout != self._ollama_timeout:
