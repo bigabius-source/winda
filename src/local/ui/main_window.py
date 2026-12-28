@@ -66,6 +66,7 @@ from local.protocol.subjects import (
     TOOL_RESULT_WEB_FETCH,
     TOOL_RESULT_WEB_SEARCH,
     TOOL_SCHEMA,
+    TRANSPORT_PROBE,
 )
 from local.session.local_session import OBSERVE
 from local.transport.bus_config import PROXY_BACKEND_ADDR
@@ -389,6 +390,9 @@ class BusLogger(QObject):
         ts = now.strftime("%H:%M:%S") + f".{now.microsecond // 100000}"
         raw = envelope.payload or {}
         subject = envelope.subject
+
+        if subject == TRANSPORT_PROBE:
+            return
 
         if subject in _TOOL_ACTIVITY_SUBJECTS:
             self.tool_activity.emit(envelope)

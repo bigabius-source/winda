@@ -35,6 +35,7 @@ from local.protocol.subjects import (
     TOOL_RESULT_WEB_FETCH,
     TOOL_RESULT_WEB_SEARCH,
     TOOL_TRANSITION,
+    TRANSPORT_PROBE,
     USER_CONTEXT_UPDATED,
 )
 
@@ -72,6 +73,8 @@ SESSION_OBSERVE = [
     RESPONSE_GENERATION,
     ANSWER_DIALOG,
     CRITIQUE,
+    # Keep the probe last: its echo confirms all preceding subscriptions arrived.
+    TRANSPORT_PROBE,
 ]
 
 # Notifications that are not confined to the current query stream.

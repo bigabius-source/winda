@@ -18,7 +18,7 @@ import uuid
 from typing import Iterator, Optional
 
 from local.protocol.envelope import MessageEnvelope
-from local.protocol.subjects import CRITIQUE, QUERY_RECEIVED, RESPONSE_GENERATION
+from local.protocol.subjects import CRITIQUE, QUERY_RECEIVED, RESPONSE_GENERATION, TRANSPORT_PROBE
 from local.protocol.subject_groups import SESSION_OBSERVE
 from local.transport.bus_config import PROXY_BACKEND_ADDR
 from local.transport.zmq_pubsub import ZmqPublisher, ZmqSubscriber
@@ -28,6 +28,8 @@ OBSERVE = SESSION_OBSERVE
 
 # Extended trail — waits for Prometheus to finish.
 _CRITIQUE_TRAIL_SECONDS = 90.0
+_SUBSCRIPTION_PROBE_TIMEOUT_SECONDS = 3.0
+_SUBSCRIPTION_PROBE_INTERVAL_MS = 100
 
 
 class LoCALSession:
@@ -87,10 +89,65 @@ class LoCALSession:
             metadata={"session_id": self.session_id, "user_id": self.user_id},
         )
         sub = ZmqSubscriber(PROXY_BACKEND_ADDR, subscriptions=OBSERVE, bind=False)
-        self._publisher.publish(envelope)
-        deadline = time.monotonic() + timeout
         response_received = False
         try:
+            # PUB/SUB subscriptions propagate asynchronously through the XPUB/XSUB
+            # proxy. Echo a probe (subscribed last) before publishing the query so
+            # all response subscriptions are active before the first result arrives.
+            probe = MessageEnvelope.create(
+                message_type="transport_probe",
+                subject=TRANSPORT_PROBE,
+                sender_id="local-session",
+                payload={"session_id": self.session_id},
+                correlation_id=query_id,
+                metadata={"session_id": self.session_id, "user_id": self.user_id},
+            )
+            ready_deadline = time.monotonic() + _SUBSCRIPTION_PROBE_TIMEOUT_SECONDS
+            subscription_ready = False
+            while (
+                time.monotonic() < ready_deadline
+                and (cancel_event is None or not cancel_event.is_set())
+            ):
+                self._publisher.publish(probe)
+                remaining_ms = max(1, int((ready_deadline - time.monotonic()) * 1000))
+                probe_reply = sub.receive_with_timeout(
+                    min(_SUBSCRIPTION_PROBE_INTERVAL_MS, remaining_ms)
+                )
+                if cancel_event is not None and cancel_event.is_set():
+                    return
+                if (
+                    probe_reply is not None
+                    and probe_reply.subject == TRANSPORT_PROBE
+                    and probe_reply.correlation_id == query_id
+                ):
+                    subscription_ready = True
+                    break
+
+            if cancel_event is not None and cancel_event.is_set():
+                return
+            if not subscription_ready:
+                yield MessageEnvelope.create(
+                    message_type="response",
+                    subject=RESPONSE_GENERATION,
+                    sender_id="local-session",
+                    payload={
+                        "answer": (
+                            "[error: Could not establish the ZeroMQ event subscription; "
+                            "the query was not sent. Please retry.]"
+                        ),
+                        "thinking": "",
+                        "tool_calls": [],
+                        "session_id": self.session_id,
+                        "query_id": query_id,
+                        "error": True,
+                    },
+                    correlation_id=query_id,
+                    metadata={"session_id": self.session_id, "user_id": self.user_id},
+                )
+                return
+
+            self._publisher.publish(envelope)
+            deadline = time.monotonic() + timeout
             while time.monotonic() < deadline and (cancel_event is None or not cancel_event.is_set()):
                 msg = sub.receive_with_timeout(200)
                 if cancel_event is not None and cancel_event.is_set():

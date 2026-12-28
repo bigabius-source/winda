@@ -4,12 +4,29 @@ from collections import deque
 import threading
 
 from local.protocol.envelope import MessageEnvelope
-from local.protocol.subjects import CRITIQUE, RESPONSE_GENERATION, TOOL_RESULT_WEB_SEARCH
+from local.protocol.subjects import (
+    CRITIQUE,
+    QUERY_RECEIVED,
+    RESPONSE_GENERATION,
+    TOOL_RESULT_WEB_SEARCH,
+    TRANSPORT_PROBE,
+)
 from local.session import local_session
 
 
+class FakePublisher:
+    def __init__(self):
+        self.messages = []
+
+    def publish(self, envelope):
+        self.messages.append(envelope)
+
+
 class FakeSubscriber:
+    publisher = None
+
     def __init__(self, _address, subscriptions, bind=False):
+        self.probe_acknowledged = False
         self.messages = deque([
             MessageEnvelope.create(
                 message_type="tool_result",
@@ -36,20 +53,39 @@ class FakeSubscriber:
         ])
 
     def receive_with_timeout(self, _timeout_ms):
+        if not self.probe_acknowledged and self.publisher is not None:
+            probe = next(
+                (
+                    message for message in reversed(self.publisher.messages)
+                    if message.subject == TRANSPORT_PROBE
+                ),
+                None,
+            )
+            if probe is not None:
+                self.probe_acknowledged = True
+                return MessageEnvelope.create(
+                    message_type="transport_probe",
+                    subject=TRANSPORT_PROBE,
+                    sender_id="proxy",
+                    payload={},
+                    correlation_id=probe.correlation_id,
+                )
         return self.messages.popleft() if self.messages else None
 
     def close(self):
         pass
 
 
-class FakePublisher:
-    def publish(self, _envelope):
-        pass
+def _install_fake_bus(monkeypatch):
+    publisher = FakePublisher()
+    FakeSubscriber.publisher = publisher
+    monkeypatch.setattr(local_session, "ZmqSubscriber", FakeSubscriber)
+    return publisher
 
 
 def test_stream_yields_tool_event_with_parent_query_id(monkeypatch):
-    monkeypatch.setattr(local_session, "ZmqSubscriber", FakeSubscriber)
-    session = local_session.LoCALSession(FakePublisher(), session_id="session-1")
+    publisher = _install_fake_bus(monkeypatch)
+    session = local_session.LoCALSession(publisher, session_id="session-1")
 
     events = list(session.stream("question", query_id="query-1"))
 
@@ -58,11 +94,15 @@ def test_stream_yields_tool_event_with_parent_query_id(monkeypatch):
         RESPONSE_GENERATION,
         CRITIQUE,
     ]
+    assert [message.subject for message in publisher.messages] == [
+        TRANSPORT_PROBE,
+        QUERY_RECEIVED,
+    ]
 
 
 def test_stream_emits_explicit_timeout_response(monkeypatch):
-    monkeypatch.setattr(local_session, "ZmqSubscriber", FakeSubscriber)
-    session = local_session.LoCALSession(FakePublisher(), session_id="session-1")
+    publisher = _install_fake_bus(monkeypatch)
+    session = local_session.LoCALSession(publisher, session_id="session-1")
 
     events = list(session.stream("question", query_id="query-timeout", timeout=0))
 
@@ -89,7 +129,9 @@ def test_session_observes_all_chat_tool_events_and_context_updates():
         TOOL_RESULT_REMEMBER_THIS,
         TOOL_RESULT_SET_THE_STAGE,
         USER_CONTEXT_UPDATED,
+        TRANSPORT_PROBE,
     }.issubset(set(local_session.OBSERVE))
+    assert local_session.OBSERVE[-1] == TRANSPORT_PROBE
 
 
 
@@ -134,3 +176,73 @@ def test_stream_does_not_publish_if_already_cancelled():
 
     assert list(session.stream("question", cancel_event=cancel_event)) == []
     assert publisher.published is False
+
+
+
+def test_stream_waits_for_probe_echo_before_sending_query(monkeypatch):
+    publisher = FakePublisher()
+    subscriber_closed = threading.Event()
+
+    class DelayedSubscriber:
+        def __init__(self, _address, subscriptions, bind=False):
+            self.receives = 0
+
+        def receive_with_timeout(self, _timeout_ms):
+            self.receives += 1
+            if self.receives < 3:
+                return None
+            probe = next(
+                message for message in reversed(publisher.messages)
+                if message.subject == TRANSPORT_PROBE
+            )
+            return MessageEnvelope.create(
+                message_type="transport_probe",
+                subject=TRANSPORT_PROBE,
+                sender_id="proxy",
+                payload={},
+                correlation_id=probe.correlation_id,
+            )
+
+        def close(self):
+            subscriber_closed.set()
+
+    monkeypatch.setattr(local_session, "ZmqSubscriber", DelayedSubscriber)
+    session = local_session.LoCALSession(publisher, session_id="session-1")
+
+    events = list(session.stream("question", query_id="query-1", timeout=0))
+
+    assert [message.subject for message in publisher.messages] == [
+        TRANSPORT_PROBE,
+        TRANSPORT_PROBE,
+        TRANSPORT_PROBE,
+        QUERY_RECEIVED,
+    ]
+    assert events[0].payload["error"] is True
+    assert subscriber_closed.is_set()
+
+
+def test_stream_does_not_send_query_when_subscription_probe_times_out(monkeypatch):
+    publisher = FakePublisher()
+    subscriber_closed = threading.Event()
+
+    class NoAckSubscriber:
+        def __init__(self, _address, subscriptions, bind=False):
+            pass
+
+        def receive_with_timeout(self, _timeout_ms):
+            return None
+
+        def close(self):
+            subscriber_closed.set()
+
+    monkeypatch.setattr(local_session, "ZmqSubscriber", NoAckSubscriber)
+    monkeypatch.setattr(local_session, "_SUBSCRIPTION_PROBE_TIMEOUT_SECONDS", 0.02)
+    session = local_session.LoCALSession(publisher, session_id="session-1")
+
+    events = list(session.stream("question", query_id="query-1"))
+
+    assert events[0].subject == RESPONSE_GENERATION
+    assert events[0].payload["error"] is True
+    assert "subscription" in events[0].payload["answer"].lower()
+    assert all(message.subject == TRANSPORT_PROBE for message in publisher.messages)
+    assert subscriber_closed.is_set()

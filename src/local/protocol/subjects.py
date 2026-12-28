@@ -82,3 +82,6 @@ TOOL_ACTIVITY_CONSULT_LIBRARIAN = "tool.activity.consult_librarian"
 LIBRARY_COLLECTION_CREATED    = "library.collection.created"
 LIBRARY_INGEST_STARTED        = "library.ingest.started"
 LIBRARY_INGEST_COMPLETE       = "library.ingest.complete"
+
+# Transport handshake — confirms a new SUB subscription reached the XPUB proxy.
+TRANSPORT_PROBE = "transport.probe"
