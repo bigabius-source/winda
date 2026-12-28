@@ -1,6 +1,7 @@
 """Tests for ModelService compaction configuration and failure reporting."""
 
 from types import SimpleNamespace
+import threading
 from unittest.mock import MagicMock
 
 from local.protocol.envelope import MessageEnvelope
@@ -138,3 +139,31 @@ def test_compaction_reports_missing_model_instead_of_silently_failing(monkeypatc
     assert isinstance(result, CompactionResult)
     assert "No generator model configured" in result.error
     assert service._conv.replace_messages_if_revision.call_count == 0
+
+
+
+def test_compaction_waits_for_active_generation_session_lock():
+    from local.services.conversation_service import ConversationService
+
+    conv = ConversationService(persist_path=":memory:")
+    service = ModelService.__new__(ModelService)
+    service._conv = conv
+    service._pub = MagicMock()
+    entered = threading.Event()
+    service._compact_impl = lambda envelope: entered.set()
+    envelope = MessageEnvelope.create(
+        message_type="compaction_request",
+        subject="compaction.request",
+        sender_id="test",
+        payload={"session_id": "session-1"},
+        correlation_id="query-1",
+    )
+
+    with conv.session_operation("session-1"):
+        worker = threading.Thread(target=service._compact, args=(envelope,))
+        worker.start()
+        assert not entered.wait(0.05)
+
+    assert entered.wait(1.0)
+    worker.join(timeout=1.0)
+    assert not worker.is_alive()
