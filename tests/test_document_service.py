@@ -1,6 +1,6 @@
 """Unit tests for DocumentService — uses in-memory ChromaDB, mocked ollama embed."""
 
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 from local.services.document_service import DocumentService, _chunk_text, _chunk_id
 
@@ -58,6 +58,7 @@ def _make_service() -> DocumentService:
     client = chromadb.EphemeralClient()
     svc = DocumentService.__new__(DocumentService)
     svc._embed_model = "nomic-embed-text"
+    svc._ollama_client = MagicMock()
     svc._chunk_size = 100
     svc._chunk_overlap = 10
     svc._n_results = 5
