@@ -117,7 +117,9 @@ export function chatStreamReducer(
 
     // streaming -> idle
     case "response": {
-      const sources = state.pendingSources[action.query_id] ?? [];
+      const streamedSources = state.pendingSources[action.query_id] ?? [];
+      const savedSources = action.tool_calls.flatMap((tc) => tc.sources ?? []);
+      const sources = [...streamedSources, ...savedSources];
       const pendingSources = { ...state.pendingSources };
       delete pendingSources[action.query_id];
       const toolNames = new Set(action.tool_calls.map((tc) => tc.tool));
