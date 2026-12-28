@@ -6,6 +6,7 @@ import threading
 from local.protocol.envelope import MessageEnvelope
 from local.protocol.subjects import (
     CRITIQUE,
+    QUERY_CANCELLED,
     QUERY_RECEIVED,
     RESPONSE_GENERATION,
     TOOL_RESULT_WEB_SEARCH,
@@ -340,3 +341,34 @@ def test_stream_does_not_send_query_when_subscription_probe_times_out(monkeypatc
     assert "subscription" in events[0].payload["answer"].lower()
     assert all(message.subject == TRANSPORT_PROBE for message in publisher.messages)
     assert subscriber_closed.is_set()
+
+
+
+def test_stream_publishes_query_cancelled_when_client_disconnects(monkeypatch):
+    publisher = FakePublisher()
+    cancel_event = threading.Event()
+
+    class CancellingSubscriber:
+        def __init__(self, _address, subscriptions, bind=False):
+            self.acknowledged = False
+
+        def receive_with_timeout(self, _timeout_ms):
+            if not self.acknowledged:
+                probe = next(message for message in reversed(publisher.messages) if message.subject == TRANSPORT_PROBE)
+                self.acknowledged = True
+                return MessageEnvelope.create(
+                    message_type="transport_probe", subject=TRANSPORT_PROBE,
+                    sender_id="proxy", payload={}, correlation_id=probe.correlation_id,
+                )
+            cancel_event.set()
+            return None
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(local_session, "ZmqSubscriber", CancellingSubscriber)
+    session = local_session.LoCALSession(publisher, session_id="session-cancel")
+
+    assert list(session.stream("question", query_id="query-cancel", cancel_event=cancel_event)) == []
+    cancelled = next(message for message in publisher.messages if message.subject == QUERY_CANCELLED)
+    assert cancelled.payload["query_id"] == "query-cancel"

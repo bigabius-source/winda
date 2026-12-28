@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import math
 import socket
+import threading
 import time
 import uuid
 from collections import OrderedDict
@@ -29,12 +30,14 @@ from local.protocol.messages import (
     ConfigReload, GeneratorStatus, MemoryContext, ResponseGeneration, ToolSchemaRequest,
 )
 from local.protocol.subjects import (
-    CONFIG_RELOAD, CRITIQUE, GENERATION_TOKEN, MEMORY_CONTEXT, TOOL_SCHEMA,
+    CONFIG_RELOAD, CRITIQUE, GENERATION_TOKEN, MEMORY_CONTEXT, QUERY_CANCELLED,
+    TOOL_SCHEMA, TRANSPORT_PROBE,
 )
 from local.protocol.types import Attachment
 from local.services.conversation_service import ConversationService
 from local.tools.tool_dispatcher import ToolDispatcher, normalize_tool_name
-from local.transport.bus_config import make_participant_bus
+from local.transport.bus_config import PROXY_BACKEND_ADDR, make_participant_bus
+from local.transport.zmq_pubsub import ZmqSubscriber
 
 logger = logging.getLogger(__name__)
 
@@ -106,6 +109,11 @@ class GeneratorAgent(BaseAgent):
         self._conv = conversation_service or ConversationService()
         self._tool_dispatcher = tool_dispatcher or ToolDispatcher(self._tool_timeout)
         self._sm = GeneratorStateMachine()
+        self._cancel_lock = threading.Lock()
+        self._active_query_id = ""
+        self._active_cancel_event = threading.Event()
+        self._active_ollama_client = None
+        self._pending_cancelled: OrderedDict[str, None] = OrderedDict()
         self._pub, self._sub = make_participant_bus([MEMORY_CONTEXT, TOOL_SCHEMA, CONFIG_RELOAD, CRITIQUE])
 
     # ------------------------------------------------------------------
@@ -118,6 +126,15 @@ class GeneratorAgent(BaseAgent):
             self._model, self._options["num_ctx"], self._options["temperature"],
         )
         self._request_schemas()
+        cancel_ready = threading.Event()
+        threading.Thread(
+            target=self._listen_for_cancellations,
+            args=(cancel_ready,),
+            name=f"{self.id}-cancellations",
+            daemon=True,
+        ).start()
+        if not cancel_ready.wait(4.0):
+            logger.error("GeneratorAgent: cancellation subscriber did not become ready")
         self._publish_status()
         while True:
             try:
@@ -126,6 +143,79 @@ class GeneratorAgent(BaseAgent):
                 logger.error("GeneratorAgent: receive error: %s", exc)
                 continue
             self._dispatch_safely(envelope)
+
+    def _listen_for_cancellations(self, ready_event: threading.Event) -> None:
+        """Listen independently so cancellation is received while generation blocks."""
+        sub = ZmqSubscriber(PROXY_BACKEND_ADDR, [QUERY_CANCELLED, TRANSPORT_PROBE], bind=False)
+        try:
+            probe_id = uuid.uuid4().hex
+            probe = MessageEnvelope.create(
+                message_type="transport_probe", subject=TRANSPORT_PROBE,
+                sender_id=self.id, payload={}, correlation_id=probe_id,
+            )
+            ready_deadline = time.monotonic() + 3.0
+            while time.monotonic() < ready_deadline and not ready_event.is_set():
+                self._pub.publish(probe)
+                message = sub.receive_with_timeout(100)
+                if message is None:
+                    continue
+                if message.subject == TRANSPORT_PROBE and message.correlation_id == probe_id:
+                    ready_event.set()
+                elif message.subject == QUERY_CANCELLED:
+                    self._handle_query_cancelled(message)
+            if not ready_event.is_set():
+                logger.error("GeneratorAgent: cancellation subscription probe timed out")
+                ready_event.set()
+            while True:
+                message = sub.receive_with_timeout(200)
+                if message is not None and message.subject == QUERY_CANCELLED:
+                    self._handle_query_cancelled(message)
+        except Exception:
+            logger.exception("GeneratorAgent: cancellation listener failed")
+        finally:
+            sub.close()
+
+    def _handle_query_cancelled(self, envelope: MessageEnvelope) -> None:
+        query_id = str(envelope.payload.get("query_id") or envelope.correlation_id or "")
+        if not query_id:
+            return
+        client = None
+        with self._cancel_lock:
+            if query_id == self._active_query_id:
+                self._active_cancel_event.set()
+                client = self._active_ollama_client
+            else:
+                self._pending_cancelled[query_id] = None
+                self._pending_cancelled.move_to_end(query_id)
+                while len(self._pending_cancelled) > 128:
+                    self._pending_cancelled.popitem(last=False)
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                logger.debug("GeneratorAgent: closing cancelled Ollama client failed", exc_info=True)
+
+    def _begin_query(self, query_id: str) -> None:
+        with self._cancel_lock:
+            self._active_query_id = query_id
+            self._active_cancel_event.clear()
+            if query_id in self._pending_cancelled:
+                self._pending_cancelled.pop(query_id, None)
+                self._active_cancel_event.set()
+
+    def _end_query(self, query_id: str) -> None:
+        client = None
+        with self._cancel_lock:
+            if self._active_query_id == query_id:
+                self._active_query_id = ""
+                self._active_cancel_event.clear()
+                client = self._active_ollama_client
+                self._active_ollama_client = None
+        if client is not None:
+            try:
+                client.close()
+            except Exception:
+                logger.debug("GeneratorAgent: closing request Ollama client failed", exc_info=True)
 
     def _dispatch(self, envelope: MessageEnvelope) -> None:
         if envelope.subject == MEMORY_CONTEXT:
@@ -148,11 +238,19 @@ class GeneratorAgent(BaseAgent):
 
     def _handle_query(self, envelope: MessageEnvelope) -> None:
         session_id = envelope.payload.get("session_id") or ""
-        with self._conv.session_operation(session_id):
-            self._handle_query_locked(envelope)
+        query_id = str(envelope.payload.get("query_id") or envelope.correlation_id or "")
+        self._begin_query(query_id)
+        try:
+            with self._conv.session_operation(session_id):
+                self._handle_query_locked(envelope)
+        finally:
+            self._end_query(query_id)
 
     def _handle_query_locked(self, envelope: MessageEnvelope) -> None:
         msg = MemoryContext.from_envelope(envelope)
+        if self._active_cancel_event.is_set():
+            logger.info("GeneratorAgent: skipping cancelled query %s before generation", msg.query_id)
+            return
         query: str = msg.query
         session_id: str | None = msg.session_id or None
         original_query_id: str = msg.query_id or str(uuid.uuid4())
@@ -208,6 +306,7 @@ class GeneratorAgent(BaseAgent):
             answer, thinking, tool_call_log, prompt_tokens = self._generate(
                 messages, correlation_id, session_id, query_id, model=active_model,
                 tool_schemas=tool_schemas, user_id=user_id, deadline=msg.deadline,
+                cancel_event=self._active_cancel_event,
             )
             generation_error = not bool((answer or "").strip())
             if generation_error:
@@ -405,6 +504,7 @@ class GeneratorAgent(BaseAgent):
         tool_schemas: list | None = None,
         user_id: str = "default",
         deadline: float | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> tuple[str, str, list[dict], int]:
         """Run the Ollama streaming chat loop with tool call dispatch.
 
@@ -439,11 +539,16 @@ class GeneratorAgent(BaseAgent):
         prompt_tokens: int = 0
 
         for _ in range(self._max_tool_iters):
+            if cancel_event is not None and cancel_event.is_set():
+                raise InterruptedError("Request cancelled by the client.")
             remaining = None if deadline is None else deadline - time.monotonic()
             if remaining is not None and remaining <= 0:
                 raise TimeoutError("Request deadline exceeded before Ollama generation.")
             ollama_timeout = None if remaining is None else min(remaining, self._ollama_timeout)
             ollama_client = self._get_ollama_client(timeout=ollama_timeout)
+            if deadline is not None:
+                with self._cancel_lock:
+                    self._active_ollama_client = ollama_client
             iter_content = ""
             iter_thinking = ""
             iter_tool_calls = None
@@ -455,6 +560,9 @@ class GeneratorAgent(BaseAgent):
 
             active_schemas = tool_schemas if tool_schemas is not None else self._tool_schemas
             try:
+                if cancel_event is not None and cancel_event.is_set():
+                    raise InterruptedError("Request cancelled by the client.")
+
                 def _start_stream(think_enabled: bool):
                     return iter(ollama_client.chat(
                         model=model or self._model,
@@ -486,6 +594,8 @@ class GeneratorAgent(BaseAgent):
 
                 chunks = chain((first_chunk,), stream) if first_chunk is not None else stream
                 for chunk in chunks:
+                    if cancel_event is not None and cancel_event.is_set():
+                        raise InterruptedError("Request cancelled by the client.")
                     if deadline is not None and time.monotonic() >= deadline:
                         raise TimeoutError("Request deadline exceeded during Ollama streaming.")
                     last_chunk = chunk
@@ -515,6 +625,15 @@ class GeneratorAgent(BaseAgent):
                 if iter_content:
                     messages.append(make_assistant_msg(iter_content, None, None))
                 raise
+            finally:
+                if deadline is not None:
+                    with self._cancel_lock:
+                        if self._active_ollama_client is ollama_client:
+                            self._active_ollama_client = None
+                    try:
+                        ollama_client.close()
+                    except Exception:
+                        logger.debug("GeneratorAgent: closing request Ollama client failed", exc_info=True)
 
             if last_chunk is not None:
                 raw_prompt_tokens = getattr(last_chunk, "prompt_eval_count", 0)
@@ -539,7 +658,7 @@ class GeneratorAgent(BaseAgent):
                     result, timed_out = self._tool_dispatcher.execute(
                         call.name, call.arguments, query_id, self._tool_schemas, user_id=user_id,
                         timeout=self._tool_timeout_for(call.name), session_id=session_id,
-                        deadline=deadline,
+                        deadline=deadline, cancel_event=cancel_event,
                     )
                 except Exception as exc:
                     # Complete the tool-call pair with an explicit error result;
@@ -561,6 +680,8 @@ class GeneratorAgent(BaseAgent):
                 })
                 messages.append(make_tool_result_msg(call.name, str(result), sources=sources))
 
+        if cancel_event is not None and cancel_event.is_set():
+            raise InterruptedError("Request cancelled by the client.")
         answer = (raw_msg.get("content") or "").strip()
         thinking = accumulated_thinking.strip()
         if not answer and tool_call_log:

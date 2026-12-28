@@ -7,7 +7,7 @@ from local.agents.generator_actions import GeneratorAction
 from local.agents.generator_agent import GeneratorAgent
 from local.agents.generator_states import GeneratorState
 from local.protocol.envelope import MessageEnvelope
-from local.protocol.subjects import CRITIQUE
+from local.protocol.subjects import CRITIQUE, QUERY_CANCELLED
 from local.services.conversation_service import ConversationService
 
 
@@ -645,3 +645,20 @@ def test_generate_rejects_expired_request_deadline(monkeypatch):
     monkeypatch.setattr(generator_module.time, "monotonic", lambda: 10.0)
     with pytest.raises(TimeoutError, match="deadline exceeded"):
         agent._generate([], "correlation-1", deadline=9.0)
+
+
+
+def test_query_cancellation_interrupts_the_active_request():
+    agent = _make_agent()
+    agent._begin_query("query-cancel")
+
+    envelope = MessageEnvelope.create(
+        message_type="query_cancelled",
+        subject=QUERY_CANCELLED,
+        sender_id="local-session",
+        payload={"query_id": "query-cancel"},
+        correlation_id="query-cancel",
+    )
+    agent._handle_query_cancelled(envelope)
+
+    assert agent._active_cancel_event.is_set()

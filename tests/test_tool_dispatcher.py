@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 from collections import deque
+import threading
 from types import SimpleNamespace
 
 from local.tools.tool_dispatcher import ToolDispatcher
@@ -176,4 +177,26 @@ def test_expired_request_deadline_skips_tool_without_publishing(monkeypatch):
     )
     assert timed_out is True
     assert "deadline expired" in result
+    assert dispatcher._pub.calls == []
+
+
+
+def test_execute_skips_tool_when_client_cancelled(monkeypatch):
+    monkeypatch.setattr("local.participants.participant.get_config", lambda _name: {"id": "test"})
+    dispatcher = ToolDispatcher.__new__(ToolDispatcher)
+    dispatcher._tool_timeout = 30
+    dispatcher._last_sources = []
+    dispatcher._pub = FakePublisher()
+    dispatcher._result_sub = FakeSubscriber([])
+    cancel_event = threading.Event()
+    cancel_event.set()
+
+    result, timed_out = dispatcher.execute(
+        "web_search", {"query": "cancelled"}, "query-1",
+        [{"function": {"name": "web_search"}}],
+        cancel_event=cancel_event,
+    )
+
+    assert timed_out is True
+    assert "cancelled" in result
     assert dispatcher._pub.calls == []

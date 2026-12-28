@@ -2,6 +2,7 @@
 
 # Core conversation flow
 QUERY_RECEIVED = "query.received"
+QUERY_CANCELLED = "query.cancelled"
 GENERATION_THINKING = "generation.thinking"   # streaming thinking chunks
 GENERATION_TOKEN    = "generation.token"      # streaming response token chunks
 RESPONSE_GENERATION = "response.generation"

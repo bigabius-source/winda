@@ -7,6 +7,7 @@ State transitions are the caller's responsibility.
 from __future__ import annotations
 
 import logging
+import threading
 import time
 import uuid
 
@@ -75,6 +76,7 @@ class ToolDispatcher(Participant):
         timeout: float | None = None,
         session_id: str = "",
         deadline: float | None = None,
+        cancel_event: threading.Event | None = None,
     ) -> tuple[str, bool]:
         """Dispatch a tool call and block for the result.
 
@@ -89,12 +91,15 @@ class ToolDispatcher(Participant):
             timeout: Optional per-tool timeout override in seconds.
             session_id: Conversation ID propagated to tool activity events.
             deadline: Optional monotonic deadline shared by the whole request.
+            cancel_event: Set when the client cancels this request.
 
         Returns:
             (result, timed_out): result is the tool output string;
             timed_out is True if no matching response arrived in time.
         """
         name = self._normalize(name, schemas)
+        if cancel_event is not None and cancel_event.is_set():
+            return f"[error: tool {name!r} cancelled by the client]", True
 
         effective_timeout = self._tool_timeout if timeout is None else max(0.1, float(timeout))
         call_deadline = time.monotonic() + effective_timeout
@@ -110,6 +115,8 @@ class ToolDispatcher(Participant):
         # the result of the next tool call in the same generation.
         tool_call_id = uuid.uuid4().hex
         self._last_sources = []
+        if cancel_event is not None and cancel_event.is_set():
+            return f"[error: tool {name!r} cancelled by the client]", True
         self._pub.publish(
             ToolCall(tool=name, args=args, correlation_id=tool_call_id, query_id=correlation_id),
             sender_id=self.id,
@@ -117,8 +124,8 @@ class ToolDispatcher(Participant):
             user_id=user_id,
             metadata={k: v for k, v in {"query_id": correlation_id, "session_id": session_id}.items() if v},
         )
-        while time.monotonic() < call_deadline:
-            remaining_ms = max(1, int((call_deadline - time.monotonic()) * 1000))
+        while time.monotonic() < call_deadline and (cancel_event is None or not cancel_event.is_set()):
+            remaining_ms = min(200, max(1, int((call_deadline - time.monotonic()) * 1000)))
             msg = self._result_sub.receive_with_timeout(remaining_ms)
             if msg is None:
                 break
@@ -128,6 +135,8 @@ class ToolDispatcher(Participant):
             # Unrelated and late results are discarded. They cannot safely be
             # replayed because every invocation has its own unique ID.
 
+        if cancel_event is not None and cancel_event.is_set():
+            return f"[error: tool {name!r} cancelled by the client]", True
         logger.warning("ToolDispatcher: tool %r timed out after %.1fs", name, effective_timeout)
         return f"[error: tool {name!r} timed out after {effective_timeout:.1f}s without a result]", True
 

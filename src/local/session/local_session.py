@@ -19,7 +19,7 @@ import uuid
 from typing import Iterator, Optional
 
 from local.protocol.envelope import MessageEnvelope
-from local.protocol.subjects import CRITIQUE, QUERY_RECEIVED, RESPONSE_GENERATION, TRANSPORT_PROBE
+from local.protocol.subjects import CRITIQUE, QUERY_CANCELLED, QUERY_RECEIVED, RESPONSE_GENERATION, TRANSPORT_PROBE
 from local.protocol.subject_groups import SESSION_OBSERVE
 from local.transport.bus_config import PROXY_BACKEND_ADDR
 from local.transport.zmq_pubsub import ZmqPublisher, ZmqSubscriber
@@ -106,6 +106,7 @@ class LoCALSession:
         )
         sub = None
         response_received = False
+        query_published = False
         try:
             sub = ZmqSubscriber(PROXY_BACKEND_ADDR, subscriptions=OBSERVE, bind=False)
             # PUB/SUB subscriptions propagate asynchronously through the XPUB/XSUB
@@ -186,6 +187,7 @@ class LoCALSession:
                 )
                 return
             self._publisher.publish(envelope)
+            query_published = True
             while time.monotonic() < deadline and (cancel_event is None or not cancel_event.is_set()):
                 msg = sub.receive_with_timeout(200)
                 if cancel_event is not None and cancel_event.is_set():
@@ -258,6 +260,17 @@ class LoCALSession:
                     metadata={"session_id": self.session_id, "user_id": self.user_id},
                 )
         finally:
+            if query_published and not response_received:
+                try:
+                    self._publisher.publish(MessageEnvelope.create(
+                        message_type="query_cancelled", subject=QUERY_CANCELLED,
+                        sender_id="local-session",
+                        payload={"query_id": query_id, "session_id": self.session_id},
+                        correlation_id=query_id,
+                        metadata={"session_id": self.session_id, "user_id": self.user_id},
+                    ))
+                except Exception:
+                    logger.warning("LoCALSession: failed to publish cancellation for query %s", query_id, exc_info=True)
             if sub is not None:
                 try:
                     sub.close()
