@@ -8,12 +8,13 @@ from local.services.reward_service import RewardService
 from local.protocol.subjects import REWARD_EVENT, USER_FEEDBACK
 
 
-def _make_service() -> tuple[RewardService, MagicMock, MagicMock, MagicMock]:
+def _make_service(write_enabled: bool = True) -> tuple[RewardService, MagicMock, MagicMock, MagicMock]:
     mock_memory = MagicMock()
     mock_pub = MagicMock()
     mock_sub = MagicMock()
     with patch("local.services.reward_service.make_participant_bus", return_value=(mock_pub, mock_sub)):
-        svc = RewardService(memory_service=mock_memory)
+        with patch("local.services.reward_service.get_config", return_value={"write_enabled": write_enabled}):
+            svc = RewardService(memory_service=mock_memory)
     return svc, mock_memory, mock_pub, mock_sub
 
 
@@ -29,12 +30,28 @@ class TestRewardServiceFeedback:
     def test_positive_feedback_calls_update_sentiment(self):
         svc, mock_memory, _, _ = _make_service()
         svc._handle_feedback(_make_envelope(sentiment="positive"))
-        mock_memory.update_engram_sentiment.assert_called_once_with("qid-1", "positive")
+        mock_memory.update_engram_sentiment.assert_called_once_with(
+            "qid-1", "positive", queue_if_missing=True
+        )
 
     def test_negative_feedback_calls_update_sentiment(self):
         svc, mock_memory, _, _ = _make_service()
         svc._handle_feedback(_make_envelope(sentiment="negative"))
-        mock_memory.update_engram_sentiment.assert_called_once_with("qid-1", "negative")
+        mock_memory.update_engram_sentiment.assert_called_once_with(
+            "qid-1", "negative", queue_if_missing=True
+        )
+
+    def test_does_not_queue_missing_sentiment_when_memory_writes_are_disabled(self):
+        svc, mock_memory, mock_pub, _ = _make_service(write_enabled=False)
+
+        svc._handle_feedback(_make_envelope(sentiment="positive"))
+
+        mock_memory.update_engram_sentiment.assert_called_once_with(
+            "qid-1", "positive", queue_if_missing=False
+        )
+        mock_pub.publish.assert_called_once()
+        reward_event = mock_pub.publish.call_args.args[0]
+        assert reward_event.subject == REWARD_EVENT
 
     def test_publishes_reward_event(self):
         svc, _, mock_pub, _ = _make_service()

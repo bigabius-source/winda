@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 
+from local.config_loader import get_config
 from local.participants.base_service import BaseService
 from local.protocol.envelope import MessageEnvelope
 from local.protocol.messages import RewardEvent, UserFeedback as UserFeedbackMsg
@@ -32,6 +33,8 @@ class RewardService(BaseService):
                 ``MemoryService``.
         """
         self._memory = memory_service or MemoryService()
+        memory_config = get_config("memory") or {}
+        self._write_enabled = bool(memory_config.get("write_enabled", True))
         self._pub, self._sub = make_participant_bus([USER_FEEDBACK])
 
     def _handle(self, envelope: MessageEnvelope) -> None:
@@ -52,7 +55,11 @@ class RewardService(BaseService):
             logger.warning("RewardService: invalid feedback payload: %s", envelope.payload)
             return
 
-        self._memory.update_engram_sentiment(msg.query_id, msg.sentiment)
+        self._memory.update_engram_sentiment(
+            msg.query_id,
+            msg.sentiment,
+            queue_if_missing=self._write_enabled,
+        )
 
         self._pub.publish(
             RewardEvent(query_id=msg.query_id, session_id=msg.session_id, sentiment=msg.sentiment),

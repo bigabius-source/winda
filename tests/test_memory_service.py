@@ -483,6 +483,16 @@ class TestUpdateEngramSentiment:
         svc.update_engram_sentiment("missing", "positive")
         col.update.assert_not_called()
 
+    def test_does_not_queue_missing_sentiment_when_disabled(self):
+        col = MagicMock()
+        svc = _make_service(col)
+        col.get.return_value = {"ids": [], "metadatas": []}
+
+        svc.update_engram_sentiment("missing-id", "positive", queue_if_missing=False)
+
+        col.update.assert_not_called()
+        assert "missing-id" not in svc._pending_annotations
+
 
 # ------------------------------------------------------------------
 # Episodic store — list_episodic

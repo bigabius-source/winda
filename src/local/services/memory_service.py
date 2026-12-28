@@ -504,13 +504,19 @@ class MemoryService:
             for _, doc, meta in items
         ]
 
-    def update_engram_sentiment(self, query_id: str, sentiment: str) -> None:
+    def update_engram_sentiment(
+        self,
+        query_id: str,
+        sentiment: str,
+        queue_if_missing: bool = True,
+    ) -> None:
         """Merge ``user_sentiment`` into an existing engram's metadata.
 
         Args:
             query_id: The engram ID returned by ``write_episodic()``.
             sentiment: ``"positive"`` (stored as ``+1``) or
                 ``"negative"`` (stored as ``-1``).
+            queue_if_missing: Keep early feedback only when an episodic write may follow.
 
         Note:
             Uses the same read-before-write pattern as ``update_engram_score``
@@ -520,8 +526,9 @@ class MemoryService:
         with self._annotation_lock:
             result = self._collection.get(ids=[query_id])
             if not result.get("ids"):
-                self._pending_annotations.setdefault(query_id, {})["user_sentiment"] = value
-                logger.info("MemoryService: queued early user sentiment for engram %s", query_id)
+                if queue_if_missing:
+                    self._pending_annotations.setdefault(query_id, {})["user_sentiment"] = value
+                    logger.info("MemoryService: queued early user sentiment for engram %s", query_id)
                 return
             existing_meta = (result.get("metadatas") or [{}])[0]
             merged = {**existing_meta, "user_sentiment": value}
