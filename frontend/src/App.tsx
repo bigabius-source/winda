@@ -52,7 +52,7 @@ export default function App() {
 
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
-  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);\n  const lastRequestedSessionRef = useRef<string | null>(null);
   const bottomRef = useAutoScroll([messages, streaming?.thinking, streaming?.active_tool]);
 
   function handleSubmit() {
@@ -73,14 +73,17 @@ export default function App() {
 
   async function handleSelectSession(id: string) {
     if (id === activeSessionId) return;
+    lastRequestedSessionRef.current = id;
     const msgs = await loadSession(id);
+    if (lastRequestedSessionRef.current !== id) return;
     setActiveSessionId(id);
     loadHistory(msgs);
   }
 
   const handleNewChat = useCallback(() => {
     const id = randomUUID();
-setActiveSessionId(id);
+    lastRequestedSessionRef.current = id;
+    setActiveSessionId(id);
     loadHistory([]);
     fetchSessions();
   }, [loadHistory, fetchSessions, activeSessionId]);
