@@ -86,6 +86,98 @@ def test_normal_google_search_page_needs_no_manual_intervention():
 
 
 
+def test_captcha_detection_supports_non_english_challenge_text():
+    assert _is_captcha(
+        "https://www.google.com/search",
+        "<html><body>Подтвердите, что вы не робот</body></html>",
+    )
+    assert _is_captcha(
+        "https://www.google.com/search",
+        "<html><body>Verifikasi bahwa Anda manusia</body></html>",
+    )
+
+
+def test_intervention_cycle_notifies_repeated_captcha_after_consent():
+    from types import SimpleNamespace
+
+    pages = [
+        ("https://www.google.com/sorry/index", "<form id='captcha-form'></form>"),
+        ("https://consent.google.com/m", "<title>Consent</title>"),
+        ("https://www.google.com/sorry/index", "<form id='captcha-form'></form>"),
+        ("https://www.google.com/search?q=winda", "<div id='search'></div>"),
+    ]
+
+    class Locator:
+        async def count(self):
+            return 1 if page.url.endswith("winda") else 0
+
+    class FakePage:
+        def __init__(self):
+            self.url = pages[0][0]
+            self.index = -1
+
+        async def goto(self, *args, **kwargs):
+            return None
+
+        async def content(self):
+            self.index += 1
+            self.url, html = pages[self.index]
+            return html
+
+        async def bring_to_front(self):
+            return None
+
+        async def wait_for_load_state(self, *args, **kwargs):
+            return None
+
+        def locator(self, selector):
+            return Locator()
+
+        async def evaluate(self, script, limit):
+            return [{"title": "Result", "url": "https://example.com", "snippet": "Snippet"}]
+
+        async def close(self):
+            return None
+
+    page = FakePage()
+
+    class FakeContext:
+        request = object()
+        async def new_page(self):
+            return page
+
+    class FakeBrowser:
+        contexts = [FakeContext()]
+        async def close(self):
+            return None
+
+    class FakeChromium:
+        async def connect_over_cdp(self, *args, **kwargs):
+            return FakeBrowser()
+
+    class FakePlaywrightContext:
+        async def __aenter__(self):
+            return SimpleNamespace(chromium=FakeChromium())
+        async def __aexit__(self, *args):
+            return None
+
+    events = []
+    with patch("playwright.async_api.async_playwright", return_value=FakePlaywrightContext()), \
+         patch("local.tools.google_search._browser_endpoint", return_value="http://127.0.0.1:9222"), \
+         patch("local.tools.google_search.asyncio.sleep", new=AsyncMock()):
+        result = asyncio.run(google_search_module._search_google_async(
+            "winda", 3, 10, 30, on_captcha=events.append
+        ))
+
+    assert "Result" in result
+    assert [event["status"] for event in events] == [
+        "captcha_required",
+        "google_consent_required",
+        "captcha_required",
+        "search_resuming",
+    ]
+
+
 def test_google_redirect_is_resolved_without_following_external_destination():
     class RequestContext:
         def __init__(self):
