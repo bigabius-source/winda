@@ -147,6 +147,29 @@ class TestWriteEpisodic:
         assert "intent" not in meta
         assert "entities" not in meta
 
+    def test_duplicate_query_id_does_not_overwrite_existing_engram_or_annotations(self):
+        col = MagicMock()
+        col.get.return_value = {
+            "ids": ["stable-query-id"],
+            "metadatas": [{
+                "type": "episodic",
+                "query": "original question",
+                "critic_score": 5,
+                "critic_feedback": "Keep this annotation.",
+            }],
+        }
+        svc = _make_service(col)
+        with patch.object(svc._ollama_client, "embeddings", return_value={"embedding": FAKE_EMBEDDING}):
+            returned_id = svc.write_episodic(
+                "retried question",
+                "retried answer",
+                query_id="stable-query-id",
+            )
+
+        assert returned_id == "stable-query-id"
+        col.add.assert_not_called()
+        col.update.assert_not_called()
+
     def test_uses_provided_query_id_as_doc_id(self):
         col = MagicMock()
         svc = _make_service(col)

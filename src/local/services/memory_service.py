@@ -197,6 +197,21 @@ class MemoryService:
         # Serialize the final insert with early score/sentiment updates. If a
         # rating arrives while embedding is in progress, it is merged here.
         with self._annotation_lock:
+            # Query IDs are stable across delivery retries. Do not insert the
+            # same engram twice or overwrite annotations already attached to it.
+            existing = self._collection.get(ids=[doc_id], include=["metadatas"])
+            existing_ids = existing.get("ids")
+            if isinstance(existing_ids, list) and existing_ids:
+                pending = self._pending_annotations.pop(doc_id, {})
+                if pending:
+                    existing_meta = (existing.get("metadatas") or [{}])[0] or {}
+                    self._collection.update(
+                        ids=[doc_id],
+                        metadatas=[{**existing_meta, **pending}],
+                    )
+                logger.debug("MemoryService: skipped duplicate episodic engram %s", doc_id)
+                return doc_id
+
             meta.update(self._pending_annotations.get(doc_id, {}))
             self._collection.add(
                 ids=[doc_id],
