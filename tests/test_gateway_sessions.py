@@ -82,6 +82,38 @@ def test_get_session_matches_engram_by_query_id_and_restores_sources(monkeypatch
     assert assistant_messages[1]["engram_id"] is None
 
 
+
+def test_get_session_preserves_unmatched_tool_calls_before_next_user_turn(monkeypatch):
+    history = [
+        {"role": "user", "content": "search this", "query_id": "query-1"},
+        {
+            "role": "assistant",
+            "content": "",
+            "tool_calls": [
+                {"function": {"name": "web_search", "arguments": {"query": "this"}}}
+            ],
+        },
+        {"role": "user", "content": "next question", "query_id": "query-2"},
+    ]
+    monkeypatch.setattr(gateway, "_get_conv", lambda: FakeConversation(history))
+    monkeypatch.setattr(gateway, "_memory_service", FakeMemory())
+
+    response = asyncio.run(gateway.get_session("session-1"))
+    payload = json.loads(response.body)
+    assistant_messages = [m for m in payload["messages"] if m["role"] == "assistant"]
+
+    assert len(payload["messages"]) == 3
+    assert assistant_messages[0]["tool_calls"] == [
+        {
+            "tool": "web_search",
+            "args": {"query": "this"},
+            "result": "",
+            "sources": [],
+        }
+    ]
+    assert payload["messages"][-1]["content"] == "next question"
+
+
 def test_get_session_returns_404_for_unknown_session(monkeypatch):
     monkeypatch.setattr(gateway, "_get_conv", lambda: FakeConversation([], exists=False))
     with pytest.raises(HTTPException) as exc:

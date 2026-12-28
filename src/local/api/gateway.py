@@ -369,6 +369,10 @@ async def get_session(session_id: str) -> JSONResponse:
                     pending_calls.extend(_collect_calls(h))
                 j += 1
 
+            # Preserve calls that have no tool result yet (for example when the
+            # history ends or the next user turn arrives after an interrupted run).
+            tool_calls_out.extend(pending_calls)
+
             score, feedback, thinking, engram_id, rubric_name, rubric_text = None, "", "", None, "", ""
             engram = engrams_by_query_id.get(str(pending_query_id)) if pending_query_id else None
             if engram:
