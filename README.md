@@ -156,7 +156,7 @@ ToolDispatcher is a synchronous bus participant, not an agent. It subscribes to 
 
 ### 6. Multi-Model Routing
 
-GeneratorAgent routes queries to different models via `config/generator.yaml`:
+GeneratorAgent routes queries to different models via the user config `~/.local2/config/generator.yaml` (packaged defaults are used when no override exists):
 
 ```yaml
 models:
