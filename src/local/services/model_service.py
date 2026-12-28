@@ -64,7 +64,7 @@ class ModelService(BaseService):
             return
 
         gen_cfg = get_config("generator") or {}
-        num_ctx = gen_cfg.get("num_ctx_max") or gen_cfg.get("num_ctx") or 131072
+        num_ctx = gen_cfg.get("num_ctx_max") or gen_cfg.get("num_ctx") or 16384
         prompt_tokens: int = envelope.payload.get("prompt_tokens", 0)
         session_id: str | None = envelope.payload.get("session_id")
 
