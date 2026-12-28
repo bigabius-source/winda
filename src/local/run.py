@@ -113,9 +113,9 @@ def _start_memory_agent(memory_service, model: str = "") -> None:
     MemoryAgent(memory_service=memory_service, model=model or None).run()
 
 
-def _start_critic() -> None:
+def _start_critic(model: str = "") -> None:
     from local.agents.critic_agent import CriticAgent
-    CriticAgent().run()
+    CriticAgent(model=model or None).run()
 
 
 def _start_reward(memory_service) -> None:
@@ -236,7 +236,7 @@ def main() -> None:
     threading.Thread(target=_start_memory_agent, args=(shared_memory, args.model), daemon=True, name="memory_agent").start()
 
     # -- Critic --------------------------------------------------------------
-    threading.Thread(target=_start_critic, daemon=True, name="critic").start()
+    threading.Thread(target=_start_critic, args=(args.model,), daemon=True, name="critic").start()
 
     # -- Reward --------------------------------------------------------------
     threading.Thread(target=_start_reward, args=(shared_memory,), daemon=True, name="reward").start()
