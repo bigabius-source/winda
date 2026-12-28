@@ -135,6 +135,23 @@ class TestSearXNGProvider:
             with pytest.raises(RuntimeError, match="duckduckgo: CAPTCHA"):
                 tool._searxng_search("query")
 
+    def test_search_tool_publishes_structured_sources(self):
+        tool = _make_tool(provider="mock")
+        result_text = "1. Example page\\n   URL: https://example.com/page\\n   Example snippet"
+        with patch("local.tools.web_search_tool.get_config", return_value={
+            "provider": "mock", "searxng_url": "http://localhost:8080",
+            "max_results": 3, "timeout": 5,
+        }), patch.object(tool, "_search", return_value=result_text):
+            tool._handle_request(_make_request_envelope("query", query_id="parent-query"))
+        result = next(
+            call.args[0] for call in tool._pub.publish.call_args_list
+            if getattr(call.args[0], "subject", "") == "tool.result.web_search"
+        )
+        assert result.sources == [{
+            "type": "web", "title": "Example page",
+            "url": "https://example.com/page", "snippet": "Example snippet",
+        }]
+
     def test_extracts_structured_sources_from_google_and_searxng_result_format(self):
         result = (
             "[Search fallback]\\n"
