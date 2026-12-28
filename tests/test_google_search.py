@@ -2,7 +2,7 @@
 from unittest.mock import AsyncMock, patch
 
 from local.tools.google_search import (
-    _is_captcha, _parse_results_payload, google_search,
+    _google_intervention_status, _is_captcha, _parse_results_payload, google_search,
 )
 
 
@@ -51,3 +51,31 @@ def test_parser_extracts_and_deduplicates_organic_results():
 def test_parser_respects_result_limit():
     raw = [{"title": f"R{i}", "url": f"https://{i}.example/"} for i in range(5)]
     assert len(_parse_results_payload(raw, 2)) == 2
+
+
+def test_classifies_google_sign_in_page():
+    assert _google_intervention_status(
+        "https://accounts.google.com/v3/signin/identifier",
+        "<html><title>Sign in</title></html>",
+    ) == "google_sign_in_required"
+
+
+def test_classifies_google_consent_page():
+    assert _google_intervention_status(
+        "https://consent.google.com/m",
+        "<html><title>Consent</title></html>",
+    ) == "google_consent_required"
+
+
+def test_captcha_has_priority_over_other_page_signals():
+    assert _google_intervention_status(
+        "https://www.google.com/sorry/index",
+        "<html><form id='captcha-form'></form></html>",
+    ) == "captcha_required"
+
+
+def test_normal_google_search_page_needs_no_manual_intervention():
+    assert _google_intervention_status(
+        "https://www.google.com/search?q=winda",
+        "<html><div id='search'></div></html>",
+    ) is None
