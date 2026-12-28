@@ -175,6 +175,10 @@ class GeneratorAgent(BaseAgent):
             # _generate appends a partial assistant message before propagating
             # a streaming exception; clean_for_history strips internal thinking.
             failed_turn = [clean_for_history(m) for m in messages[initial_len - 1:]]
+            for saved_message in failed_turn:
+                if saved_message.get("role") == "user":
+                    saved_message["query_id"] = query_id
+                    break
             if failed_turn:
                 self._conv.append_messages(session_id, failed_turn, user_id=user_id)
             partial_answer = next(
@@ -202,6 +206,10 @@ class GeneratorAgent(BaseAgent):
                     self._active_persona[session_id] = mode
 
         new_messages = [clean_for_history(m) for m in messages[initial_len - 1:]]
+        for saved_message in new_messages:
+            if saved_message.get("role") == "user":
+                saved_message["query_id"] = query_id
+                break
         logger.debug("GeneratorAgent: append_messages session_id=%s n=%d", session_id, len(new_messages))
         self._conv.append_messages(session_id, new_messages, user_id=user_id)
         self._conv.set_token_count(session_id, prompt_tokens)
@@ -256,7 +264,10 @@ class GeneratorAgent(BaseAgent):
         Returns:
             A messages list suitable for ``ollama.chat(messages=...)``.
         """
-        history = self._conv.get_history(session_id)
+        history = [
+            {key: value for key, value in item.items() if key != "query_id"}
+            for item in self._conv.get_history(session_id)
+        ]
         messages: list[dict] = []
         if native:
             system_text = self._native_system_prompt
