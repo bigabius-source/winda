@@ -45,7 +45,7 @@ class TestWriteTopic:
     def test_upsert_uses_search_document_prefix(self):
         col = MagicMock()
         svc = _make_service(col)
-        with patch("local.services.memory_service.ollama.embeddings", return_value={"embedding": FAKE_EMBEDDING}) as mock_embed:
+        with patch.object(svc._ollama_client, "embeddings", return_value={"embedding": FAKE_EMBEDDING}) as mock_embed:
             svc.write_topic("project.stack", "FastAPI")
         prompt = mock_embed.call_args.kwargs.get("prompt") or mock_embed.call_args.args[0] if mock_embed.call_args.args else mock_embed.call_args.kwargs["prompt"]
         assert prompt.startswith("search_document:")
@@ -82,7 +82,7 @@ class TestWriteEpisodic:
     def test_add_called_with_episodic_type(self):
         col = MagicMock()
         svc = _make_service(col)
-        with patch("local.services.memory_service.ollama.embeddings", return_value={"embedding": FAKE_EMBEDDING}):
+        with patch.object(svc._ollama_client, "embeddings", return_value={"embedding": FAKE_EMBEDDING}):
             engram_id = svc.write_episodic("what is Python?", "A programming language.")
         col.add.assert_called_once()
         kwargs = col.add.call_args.kwargs
@@ -94,7 +94,7 @@ class TestWriteEpisodic:
     def test_document_is_query_plus_answer(self):
         col = MagicMock()
         svc = _make_service(col)
-        with patch("local.services.memory_service.ollama.embeddings", return_value={"embedding": FAKE_EMBEDDING}):
+        with patch.object(svc._ollama_client, "embeddings", return_value={"embedding": FAKE_EMBEDDING}):
             svc.write_episodic("Q", "A")
         doc = col.add.call_args.kwargs["documents"][0]
         assert "Q" in doc and "A" in doc
@@ -102,7 +102,7 @@ class TestWriteEpisodic:
     def test_intent_stored_when_provided(self):
         col = MagicMock()
         svc = _make_service(col)
-        with patch("local.services.memory_service.ollama.embeddings", return_value={"embedding": FAKE_EMBEDDING}):
+        with patch.object(svc._ollama_client, "embeddings", return_value={"embedding": FAKE_EMBEDDING}):
             svc.write_episodic("Q", "A", metadata={"intent": "fact", "entities": []})
         meta = col.add.call_args.kwargs["metadatas"][0]
         assert meta["intent"] == "fact"
@@ -110,7 +110,7 @@ class TestWriteEpisodic:
     def test_entities_stored_as_json(self):
         col = MagicMock()
         svc = _make_service(col)
-        with patch("local.services.memory_service.ollama.embeddings", return_value={"embedding": FAKE_EMBEDDING}):
+        with patch.object(svc._ollama_client, "embeddings", return_value={"embedding": FAKE_EMBEDDING}):
             svc.write_episodic("Q", "A", metadata={"intent": "fact", "entities": ["Python", "Alice"]})
         meta = col.add.call_args.kwargs["metadatas"][0]
         assert json.loads(meta["entities"]) == ["Python", "Alice"]
@@ -118,7 +118,7 @@ class TestWriteEpisodic:
     def test_no_intent_field_when_classification_empty(self):
         col = MagicMock()
         svc = _make_service(col)
-        with patch("local.services.memory_service.ollama.embeddings", return_value={"embedding": FAKE_EMBEDDING}):
+        with patch.object(svc._ollama_client, "embeddings", return_value={"embedding": FAKE_EMBEDDING}):
             svc.write_episodic("Q", "A", metadata={"intent": "", "entities": []})
         meta = col.add.call_args.kwargs["metadatas"][0]
         assert "intent" not in meta
@@ -127,7 +127,7 @@ class TestWriteEpisodic:
     def test_write_without_metadata(self):
         col = MagicMock()
         svc = _make_service(col)
-        with patch("local.services.memory_service.ollama.embeddings", return_value={"embedding": FAKE_EMBEDDING}):
+        with patch.object(svc._ollama_client, "embeddings", return_value={"embedding": FAKE_EMBEDDING}):
             svc.write_episodic("Q", "A")
         meta = col.add.call_args.kwargs["metadatas"][0]
         assert "intent" not in meta
@@ -136,7 +136,7 @@ class TestWriteEpisodic:
     def test_uses_provided_query_id_as_doc_id(self):
         col = MagicMock()
         svc = _make_service(col)
-        with patch("local.services.memory_service.ollama.embeddings", return_value={"embedding": FAKE_EMBEDDING}):
+        with patch.object(svc._ollama_client, "embeddings", return_value={"embedding": FAKE_EMBEDDING}):
             returned_id = svc.write_episodic("Q", "A", query_id="test-query-id-123")
         assert returned_id == "test-query-id-123"
         assert col.add.call_args.kwargs["ids"] == ["test-query-id-123"]
@@ -144,7 +144,7 @@ class TestWriteEpisodic:
     def test_falls_back_to_uuid_when_query_id_absent(self):
         col = MagicMock()
         svc = _make_service(col)
-        with patch("local.services.memory_service.ollama.embeddings", return_value={"embedding": FAKE_EMBEDDING}):
+        with patch.object(svc._ollama_client, "embeddings", return_value={"embedding": FAKE_EMBEDDING}):
             returned_id = svc.write_episodic("Q", "A")
         assert len(returned_id) == 36  # UUID4 format
 
@@ -204,7 +204,7 @@ class TestSearchEpisodic:
             [0.2, 0.4],
         )
         svc = _make_service(col)
-        with patch("local.services.memory_service.ollama.embeddings", return_value={"embedding": FAKE_EMBEDDING}):
+        with patch.object(svc._ollama_client, "embeddings", return_value={"embedding": FAKE_EMBEDDING}):
             results = svc.search_episodic("test query")
         assert results[0]["score"] > results[1]["score"]
         assert results[0]["content"] == "doc1"
@@ -220,7 +220,7 @@ class TestSearchEpisodic:
             [0.4, 0.1],  # doc_without would win on raw similarity (0.95 vs 0.80+0.10=0.90)
         )
         svc = _make_service(col)
-        with patch("local.services.memory_service.ollama.embeddings", return_value={"embedding": FAKE_EMBEDDING}):
+        with patch.object(svc._ollama_client, "embeddings", return_value={"embedding": FAKE_EMBEDDING}):
             results = svc.search_episodic("tell me about Python")
         # doc_with_entity: score = 1-0.4/2 + 0.1 boost = 0.80 + 0.10 = 0.90
         # doc_without: score = 1-0.1/2 = 0.95 (no boost)
@@ -233,7 +233,7 @@ class TestSearchEpisodic:
         col = MagicMock()
         col.query.return_value = _make_query_result([], [], [])
         svc = _make_service(col)
-        with patch("local.services.memory_service.ollama.embeddings", return_value={"embedding": FAKE_EMBEDDING}) as mock_embed:
+        with patch.object(svc._ollama_client, "embeddings", return_value={"embedding": FAKE_EMBEDDING}) as mock_embed:
             svc.search_episodic("my query")
         prompt = mock_embed.call_args.kwargs["prompt"]
         assert prompt.startswith("search_query:")
@@ -242,7 +242,7 @@ class TestSearchEpisodic:
         col = MagicMock()
         col.query.side_effect = Exception("collection empty")
         svc = _make_service(col)
-        with patch("local.services.memory_service.ollama.embeddings", return_value={"embedding": FAKE_EMBEDDING}):
+        with patch.object(svc._ollama_client, "embeddings", return_value={"embedding": FAKE_EMBEDDING}):
             results = svc.search_episodic("anything")
         assert results == []
 
@@ -250,7 +250,7 @@ class TestSearchEpisodic:
         col = MagicMock()
         col.query.return_value = _make_query_result([], [], [])
         svc = _make_service(col)
-        with patch("local.services.memory_service.ollama.embeddings", return_value={"embedding": FAKE_EMBEDDING}):
+        with patch.object(svc._ollama_client, "embeddings", return_value={"embedding": FAKE_EMBEDDING}):
             svc.search_episodic("query")
         kwargs = col.query.call_args.kwargs
         assert kwargs.get("where") == {
@@ -272,7 +272,7 @@ class TestSearchEpisodic:
         )
         svc = _make_service(col)
         cfg_patch = {"critic_score_weight": 0.05}
-        with patch("local.services.memory_service.ollama.embeddings", return_value={"embedding": FAKE_EMBEDDING}), \
+        with patch.object(svc._ollama_client, "embeddings", return_value={"embedding": FAKE_EMBEDDING}), \
              patch("local.services.memory_service.get_config", side_effect=lambda name: cfg_patch if name == "search_memory" else {}):
             results = svc.search_episodic("query")
         # high_quality: 1-0.4/2 + (5-3)*0.05 = 0.80 + 0.10 = 0.90
@@ -290,7 +290,7 @@ class TestSearchEpisodic:
         )
         svc = _make_service(col)
         cfg_patch = {"critic_score_weight": 0.05}
-        with patch("local.services.memory_service.ollama.embeddings", return_value={"embedding": FAKE_EMBEDDING}), \
+        with patch.object(svc._ollama_client, "embeddings", return_value={"embedding": FAKE_EMBEDDING}), \
              patch("local.services.memory_service.get_config", side_effect=lambda name: cfg_patch if name == "search_memory" else {}):
             results = svc.search_episodic("query")
         # 1.0 + (1-3)*0.05 = 1.0 - 0.10 = 0.90
@@ -305,7 +305,7 @@ class TestSearchEpisodic:
         )
         svc = _make_service(col)
         cfg_patch = {"critic_score_weight": 0.05}
-        with patch("local.services.memory_service.ollama.embeddings", return_value={"embedding": FAKE_EMBEDDING}), \
+        with patch.object(svc._ollama_client, "embeddings", return_value={"embedding": FAKE_EMBEDDING}), \
              patch("local.services.memory_service.get_config", side_effect=lambda name: cfg_patch if name == "search_memory" else {}):
             results = svc.search_episodic("query")
         # 1 - 0.2/2 = 0.90 (no critic adjustment)
@@ -473,7 +473,7 @@ class TestPinnedUserIsolation:
     def test_write_pinned_scopes_id_and_metadata_to_user(self):
         col = MagicMock()
         svc = _make_service(col)
-        with patch("local.services.memory_service.ollama.embeddings", return_value={"embedding": FAKE_EMBEDDING}):
+        with patch.object(svc._ollama_client, "embeddings", return_value={"embedding": FAKE_EMBEDDING}):
             id_a = svc.write_pinned("my private fact", user_id="alice")
             id_b = svc.write_pinned("my private fact", user_id="bob")
         assert id_a != id_b
@@ -499,7 +499,7 @@ class TestPinnedLegacyDeduplication:
             {"ids": ["legacy-pin"], "documents": ["same fact"]},
         ]
         svc = _make_service(col)
-        with patch("local.services.memory_service.ollama.embeddings", return_value={"embedding": FAKE_EMBEDDING}):
+        with patch.object(svc._ollama_client, "embeddings", return_value={"embedding": FAKE_EMBEDDING}):
             doc_id = svc.write_pinned("same fact", user_id="default")
 
         assert doc_id == "legacy-pin"
@@ -514,7 +514,7 @@ class TestPinnedLegacyDeduplication:
             {"ids": ["legacy-pin", "duplicate-pin"], "documents": ["same fact", "same fact"]},
         ]
         svc = _make_service(col)
-        with patch("local.services.memory_service.ollama.embeddings", return_value={"embedding": FAKE_EMBEDDING}):
+        with patch.object(svc._ollama_client, "embeddings", return_value={"embedding": FAKE_EMBEDDING}):
             doc_id = svc.write_pinned("same fact", user_id="default")
 
         assert doc_id == "legacy-pin"
