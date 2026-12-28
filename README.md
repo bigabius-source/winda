@@ -160,7 +160,7 @@ GeneratorAgent routes queries to different models via `config/generator.yaml`:
 
 ```yaml
 models:
-  default: gemma4:e4b-mlx   # standard text queries (2× faster via Apple MLX)
+  default: gemma4:e4b        # standard text queries
   vision:  gemma4:e4b        # queries with image attachments (selected automatically)
   quality: gemma4:31b-mlx    # high-quality mode
 ```
@@ -193,7 +193,7 @@ The `response.generation` payload includes a `model` field. The UI displays this
 
 ### 8. Critic
 
-CriticAgent (Prometheus-7b) grades every response on a 1–5 absolute scale. The rubric is dynamically selected based on turn context:
+CriticAgent (Gemma 4 e4b) grades every response on a 1–5 absolute scale. The rubric is dynamically selected based on turn context:
 
 | Turn context | Rubric | Question |
 |---|---|---|
