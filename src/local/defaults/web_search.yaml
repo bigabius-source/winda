@@ -4,12 +4,15 @@ searxng_url: http://127.0.0.1:8080
 max_results: 5
 timeout: 30
 manual_captcha_timeout: 300
+google_searches_per_query: 1  # Google searches per user request; additional searches use SearXNG
 
 description: |
-  Search Google for current information, news, or facts not in training data.
-  If Google requests a CAPTCHA, a visible browser window will open. Complete
-  the check there; the same search will continue automatically.
-  Follow up with web_fetch to retrieve the full content of a specific result.
+  Search Google first for current information. Within one user request, use
+  Google for the first configured number of searches, then use the local SearXNG
+  instance for additional searches. If Google fails, automatically try SearXNG.
+  If Google requests a CAPTCHA, a visible browser window opens; complete it there
+  and the same search continues before fallback is considered. Use web_fetch to
+  retrieve the full content of a specific result.
 
 param_query: |
   The search query string. Be concise and specific.
@@ -19,9 +22,9 @@ schema:
   function:
     name: web_search
     description: |
-      Search Google for current information. If a manual CAPTCHA is required,
-      wait for the search tool to return; the user can complete it in the
-      visible browser window and the search will resume.
+      Search Google first, then use SearXNG for additional searches within the
+      same user request or as a fallback if Google is unavailable. If a manual
+      CAPTCHA is required, wait for the user to complete it in the visible browser.
     parameters:
       type: object
       properties:
