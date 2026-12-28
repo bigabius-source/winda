@@ -42,6 +42,7 @@ from local.protocol.subjects import (
     TOOL_RESULT_SEARCH_PAPERS,
     TOOL_RESULT_WEB_FETCH,
     TOOL_RESULT_WEB_SEARCH,
+    TOOL_TRANSITION,
 )
 from local.transport.bus_config import PROXY_BACKEND_ADDR
 from local.transport.zmq_pubsub import ZmqPublisher, ZmqSubscriber
@@ -69,6 +70,7 @@ OBSERVE = [
     TOOL_RESULT_PERSONA,
     TOOL_CALL_CONSULT_LIBRARIAN,
     TOOL_RESULT_CONSULT_LIBRARIAN,
+    TOOL_TRANSITION,
     RESPONSE_GENERATION,
     ANSWER_DIALOG,
     CRITIQUE,
@@ -137,14 +139,20 @@ class LoCALSession:
                 msg = sub.receive_with_timeout(200)
                 if msg is None:
                     continue
-                if msg.correlation_id != query_id:
+                if (
+                    msg.correlation_id != query_id
+                    and msg.metadata.get("query_id") != query_id
+                ):
                     continue
                 yield msg
                 if msg.subject == RESPONSE_GENERATION:
                     trail_deadline = time.time() + _CRITIQUE_TRAIL_SECONDS
                     while time.time() < trail_deadline:
                         trail = sub.receive_with_timeout(200)
-                        if trail is not None and trail.correlation_id == query_id:
+                        if trail is not None and (
+                            trail.correlation_id == query_id
+                            or trail.metadata.get("query_id") == query_id
+                        ):
                             yield trail
                             if trail.subject == CRITIQUE:
                                 return
