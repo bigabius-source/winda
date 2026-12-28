@@ -823,7 +823,7 @@ class MainWindow(QMainWindow):
 
     def _start_bus_monitor(self) -> None:
         all_subjects = (
-            list(OBSERVE) + _TOOL_ACTIVITY_SUBJECTS
+            list(OBSERVE) + _TOOL_ACTIVITY_SUBJECTS + [COMPACTION_RESULT]
             + [TOOL_SCHEMA, AGENT_TRANSITION, COMPACTION_RESULT, GENERATOR_STATUS]
         )
         self._bus_logger = BusLogger()
