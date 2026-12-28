@@ -265,7 +265,7 @@ def main() -> None:
         configure(conversation_service=shared_conv, memory_service=shared_memory)
 
         web_thread = threading.Thread(
-            target=_start_web, args=(args.web_port,), daemon=True, name="web"
+            target=_start_web, args=(args.web_port, web_host), daemon=True, name="web"
         )
         web_thread.start()
         threading.Thread(target=_late_schema_refresh, daemon=True, name="schema_refresh").start()
