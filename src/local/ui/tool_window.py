@@ -344,11 +344,18 @@ class ToolWindow(BaseObservabilityWindow):
     def append_activity(self, envelope: MessageEnvelope) -> None:
         payload = envelope.payload or {}
         event = payload.get("event", "")
+        data = payload.get("data") or {}
         ts = self._ts()
 
-        if event == "request":
+        if event in {
+            "captcha_required", "google_sign_in_required", "google_consent_required",
+            "search_resuming", "captcha_timeout",
+        }:
+            message = data.get("message") or event.replace("_", " ")
+            self.append_entry(f"[{ts}]  {message}", color="#e0b35a")
+        elif event == "request":
             parts = [f"[{ts}]  → request"]
-            for k, v in payload.items():
+            for k, v in (data or payload).items():
                 if k not in ("event", "tool"):
                     parts.append(f"   {k}: {str(v)[:120].replace(chr(10), ' ')}")
             self.append_entry("\n".join(parts), color="#7ec8a4")
