@@ -76,3 +76,19 @@ def test_client_construction_does_not_silently_drop_timeout():
             raise AssertionError("client construction should fail rather than drop the timeout")
 
     client.assert_called_once_with(timeout=17)
+
+
+
+def test_chat_returns_empty_strings_for_non_string_content_fields():
+    client = MagicMock()
+    client.chat.return_value = SimpleNamespace(
+        message=SimpleNamespace(content=123, thinking={"unexpected": "object"})
+    )
+    backend = OllamaBackend(model="test-model")
+
+    with patch("ollama.Client", return_value=client), patch(
+        "local.services.ollama_backend._ollama_debug", return_value=False
+    ):
+        result = backend.chat([{"role": "user", "content": "hello"}])
+
+    assert result == ("", "")
