@@ -33,7 +33,6 @@ from pydantic import BaseModel
 
 from local.api.settings_api import list_sections, read_section, write_section
 from local.api.ws_bridge import CHAT_NOTIFICATIONS, translate
-from local.protocol.subjects import LIBRARY_INGEST_COMPLETE, LIBRARY_INGEST_STARTED
 from local.protocol.envelope import MessageEnvelope
 from local.protocol.messages import CompactionRequest, ConfigReload, UserFeedback
 from local.session.local_session import LoCALSession
