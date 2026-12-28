@@ -11,7 +11,7 @@ import {
 export interface UseSessionsResult {
   sessions: SessionMeta[];
   fetchSessions: () => Promise<void>;
-  loadSession: (id: string) => Promise<ChatMessage[]>;
+  loadSession: (id: string) => Promise<{ messages: ChatMessage[]; tokenCount: number }>;
   deleteSession: (id: string) => Promise<void>;
 }
 
@@ -30,15 +30,14 @@ export function useSessions(): UseSessionsResult {
     fetchSessions();
   }, [fetchSessions]);
 
-  const loadSession = useCallback(async (id: string): Promise<ChatMessage[]> => {
+  const loadSession = useCallback(async (id: string): Promise<{ messages: ChatMessage[]; tokenCount: number }> => {
     try {
       const data = await getSession(id);
       const contextLog: Record<string, unknown> = data.context_log ?? {};
-      return (data.messages ?? [])
+      const messages = (data.messages ?? [])
         .filter((m) => m.role === "user" || m.role === "assistant")
         .map((m) => {
-          // Biscuits are keyed by query_id which isn't in raw messages, so we
-          // try to match positionally from the context_log values in insertion order.
+          // Context biscuits are keyed by the query ID persisted with each turn.
           const queryId = m.query_id as string | undefined;
           const biscuit = queryId ? (contextLog[queryId] as import("../types/events").ContextBiscuit | undefined) : undefined;
           return {
@@ -62,8 +61,9 @@ export function useSessions(): UseSessionsResult {
             engram_id: m.engram_id ?? undefined,
           };
         });
+      return { messages, tokenCount: data.token_count ?? 0 };
     } catch {
-      return [];
+      return { messages: [], tokenCount: 0 };
     }
   }, []);
 
