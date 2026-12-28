@@ -22,6 +22,10 @@ class CriticStateMachine:
     def state(self) -> CriticState:
         return self._state
 
+    def reset(self) -> None:
+        """Recover to IDLE after an unexpected publication or transition error."""
+        self._state = CriticState.IDLE
+
     def transition(self, action: CriticAction) -> CriticState:
         key = (self._state, action)
         next_state = TRANSITIONS.get(key)
