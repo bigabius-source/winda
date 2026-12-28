@@ -24,12 +24,15 @@ export interface ToolStartEvent {
 }
 
 export interface RetrievalSource {
-  type: "memory" | "library";
+  type: "memory" | "library" | "web";
   // memory fields
   id?: string;
   score?: number;
   snippet?: string;
   query?: string;
+  // web fields
+  title?: string;
+  url?: string;
   // library fields
   source_file?: string;
   chunk_index?: number;
