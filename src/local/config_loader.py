@@ -12,6 +12,18 @@ def _repo_root() -> Path:
     return Path(__file__).resolve().parents[2]
 
 
+def _deep_merge(base: dict[str, Any], override: dict[str, Any]) -> dict[str, Any]:
+    """Merge config layers recursively; explicit user values always win."""
+    merged = dict(base)
+    for key, value in override.items():
+        current = merged.get(key)
+        if isinstance(current, dict) and isinstance(value, dict):
+            merged[key] = _deep_merge(current, value)
+        else:
+            merged[key] = value
+    return merged
+
+
 def _config_search_paths(name: str) -> list[Path]:
     """Return candidate config paths in priority order.
 
@@ -53,14 +65,34 @@ class ConfigManager:
         """
         if name in cls._configs:
             return cls._configs[name]
+        # Load low-priority defaults first, then overlay repository and user
+        # configs. This lets existing user profiles inherit newly added schema
+        # and settings keys without overwriting any explicit user values.
         config: dict[str, Any] = {}
-        for path in _config_search_paths(name):
+        for path in reversed(_config_search_paths(name)):
             try:
                 with path.open("r", encoding="utf-8") as f:
-                    config = yaml.safe_load(f) or {}
-                break
+                    layer = yaml.safe_load(f) or {}
             except FileNotFoundError:
                 continue
+            if isinstance(layer, dict):
+                config = _deep_merge(config, layer)
+
+        # Migrate known broken defaults in memory only. User config files are
+        # never rewritten, and unrelated custom settings remain untouched.
+        if name == "critic":
+            if config.get("model") == "prometheus-7b:latest":
+                config["model"] = "gemma4:e4b"
+            if config.get("num_ctx") == 32000:
+                config["num_ctx"] = 8192
+            if config.get("grade_timeout") == 30:
+                config["grade_timeout"] = 120
+        elif name == "generator":
+            if config.get("num_ctx") == 131072:
+                config["num_ctx"] = 16384
+            if config.get("post_tool_think_prefill") == "<|channel>thought\\n":
+                config.pop("post_tool_think_prefill", None)
+
         cls._configs[name] = config
         return config
 
