@@ -12,6 +12,7 @@ Usage::
 """
 from __future__ import annotations
 
+import threading
 import time
 import uuid
 from typing import Iterator, Optional
@@ -54,13 +55,18 @@ class LoCALSession:
         attachments: Optional[list] = None,
         native: bool = False,
         timeout: float = 180.0,
+        cancel_event: threading.Event | None = None,
     ) -> Iterator[MessageEnvelope]:
         """Publish query.received; yield bus events until RESPONSE_GENERATION + trail.
 
         Terminates after RESPONSE_GENERATION plus a _TRAIL_SECONDS window that
         captures ANSWER_DIALOG and any late-arriving events. Adapters iterate
-        with a plain for-loop; no sentinel is needed.
+        with a plain for-loop; no sentinel is needed. A caller may set
+        ``cancel_event`` to stop waiting for events after its client disconnects;
+        the already-published query continues independently in its agent.
         """
+        if cancel_event is not None and cancel_event.is_set():
+            return
         query_id = query_id or str(uuid.uuid4())
         payload: dict = {
             "query": query,
@@ -85,8 +91,10 @@ class LoCALSession:
         deadline = time.monotonic() + timeout
         response_received = False
         try:
-            while time.monotonic() < deadline:
+            while time.monotonic() < deadline and (cancel_event is None or not cancel_event.is_set()):
                 msg = sub.receive_with_timeout(200)
+                if cancel_event is not None and cancel_event.is_set():
+                    return
                 if msg is None:
                     continue
                 if (
@@ -98,8 +106,10 @@ class LoCALSession:
                 if msg.subject == RESPONSE_GENERATION:
                     response_received = True
                     trail_deadline = time.monotonic() + _CRITIQUE_TRAIL_SECONDS
-                    while time.monotonic() < trail_deadline:
+                    while time.monotonic() < trail_deadline and (cancel_event is None or not cancel_event.is_set()):
                         trail = sub.receive_with_timeout(200)
+                        if cancel_event is not None and cancel_event.is_set():
+                            return
                         if trail is not None and (
                             trail.correlation_id == query_id
                             or trail.metadata.get("query_id") == query_id
@@ -108,7 +118,7 @@ class LoCALSession:
                             if trail.subject == CRITIQUE:
                                 return
                     return
-            if not response_received:
+            if not response_received and (cancel_event is None or not cancel_event.is_set()):
                 yield MessageEnvelope.create(
                     message_type="response",
                     subject=RESPONSE_GENERATION,

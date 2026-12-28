@@ -147,6 +147,7 @@ async def ws_chat(websocket: WebSocket, session_id: str) -> None:
 
     threading.Thread(target=_notif_listener, daemon=True, name="ws-notif-listener").start()
     notif_task = asyncio.create_task(_notif_forwarder())
+    active_stream_cancel: threading.Event | None = None
 
     try:
         while True:
@@ -162,6 +163,8 @@ async def ws_chat(websocket: WebSocket, session_id: str) -> None:
             logger.debug("ws_chat: query received session_id=%s user_id=%s native=%s query=%r", session_id, user_id, native, query[:60])
             session = LoCALSession(publisher, session_id=session_id, user_id=user_id)
             queue: asyncio.Queue = asyncio.Queue()
+            stream_cancel = threading.Event()
+            active_stream_cancel = stream_cancel
 
             def _stream() -> None:
                 try:
@@ -178,11 +181,14 @@ async def ws_chat(websocket: WebSocket, session_id: str) -> None:
                     session_timeout = tool_timeout + _positive_float(generator_cfg.get("ollama_timeout", 120), 120.0) + 60.0
                     for env in session.stream(
                         query, attachments=attachments or None, native=native,
-                        timeout=max(180.0, session_timeout),
+                        timeout=max(180.0, session_timeout), cancel_event=stream_cancel,
                     ):
+                        if stream_cancel.is_set():
+                            break
                         asyncio.run_coroutine_threadsafe(queue.put(env), loop)
                 finally:
-                    asyncio.run_coroutine_threadsafe(queue.put(None), loop)
+                    if not stream_cancel.is_set():
+                        asyncio.run_coroutine_threadsafe(queue.put(None), loop)
 
             loop.run_in_executor(None, _stream)
 
@@ -196,6 +202,8 @@ async def ws_chat(websocket: WebSocket, session_id: str) -> None:
     except WebSocketDisconnect:
         pass
     finally:
+        if active_stream_cancel is not None:
+            active_stream_cancel.set()
         stop_notif.set()
         notif_task.cancel()
 
