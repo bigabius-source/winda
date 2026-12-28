@@ -26,7 +26,7 @@ def test_handler_exception_publishes_correlated_tool_error_result():
         message_type="tool_request",
         subject="tool.call.web_search",
         sender_id="generator",
-        payload={"tool": "web_search", "args": {"query": "query"}, "query_id": "parent-query"},
+        payload={"tool": "web_search", "args": {"query": "query"}, "query_id": "parent-query", "session_id": "session-1"},
         correlation_id="tool-call-id",
         metadata={"query_id": "parent-query"},
     )
@@ -45,4 +45,4 @@ def test_handler_exception_publishes_correlated_tool_error_result():
     result = result_call.args[0]
     assert result.correlation_id == "tool-call-id"
     assert result.result.startswith("[error: web_search failed:")
-    assert result_call.kwargs.get("metadata") == {"query_id": "parent-query"}
+    assert result_call.kwargs.get("metadata") == {"query_id": "parent-query", "session_id": "session-1"}
