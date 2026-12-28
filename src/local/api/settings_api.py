@@ -5,9 +5,11 @@ use the same ConfigManager/data directory as the runtime agents.
 """
 from __future__ import annotations
 
+import math
+from numbers import Real
 from typing import Any
 
-from local.config_loader import ConfigManager, get_config
+from local.config_loader import ConfigManager, _deep_merge, get_config
 
 _ALLOWED_SECTIONS = frozenset({
     "generator",
@@ -43,9 +45,64 @@ def write_section(name: str, data: dict[str, Any]) -> None:
     _validate(name)
     if not isinstance(data, dict):
         raise ValueError("Config section data must be an object.")
-    merged = dict(get_config(name) or {})
-    merged.update(data)
+    validate_section(name, data)
+    merged = _deep_merge(dict(get_config(name) or {}), data)
+    validate_section(name, merged)
     ConfigManager.save(name, merged)
+
+
+
+def validate_section(name: str, data: dict[str, Any]) -> None:
+    """Validate common settings types and safety-critical numeric ranges."""
+    _validate(name)
+    if not isinstance(data, dict):
+        raise ValueError("Config section data must be an object.")
+
+    positive_numbers = {
+        "timeout", "manual_captcha_timeout", "tool_timeout", "ollama_timeout",
+        "grade_timeout", "request_timeout",
+    }
+    positive_integers = {
+        "num_ctx", "max_results", "google_searches_per_query", "max_chars",
+        "max_tool_iterations", "max_history_turns",
+    }
+    for key, value in data.items():
+        if key in positive_numbers or key.endswith("_timeout"):
+            if (
+                isinstance(value, bool)
+                or not isinstance(value, Real)
+                or not math.isfinite(float(value))
+                or float(value) <= 0
+            ):
+                raise ValueError(f"{key} must be a finite number greater than zero.")
+        if key in positive_integers:
+            if isinstance(value, bool) or not isinstance(value, int) or value <= 0:
+                raise ValueError(f"{key} must be a positive integer.")
+
+    if "model" in data and (
+        not isinstance(data["model"], str) or not data["model"].strip()
+    ):
+        raise ValueError("model must be a non-empty string.")
+    if "temperature" in data:
+        value = data["temperature"]
+        if (
+            isinstance(value, bool)
+            or not isinstance(value, Real)
+            or not math.isfinite(float(value))
+            or not 0 <= float(value) <= 2
+        ):
+            raise ValueError("temperature must be a finite number between 0 and 2.")
+    if name == "web_search":
+        provider = data.get("provider")
+        if provider is not None and provider not in {
+            "noapi_google", "google", "google_browser", "searxng", "mock"
+        }:
+            raise ValueError("provider must be noapi_google, google, google_browser, searxng, or mock.")
+        url = data.get("searxng_url")
+        if url is not None and (
+            not isinstance(url, str) or not url.startswith(("http://", "https://"))
+        ):
+            raise ValueError("searxng_url must be an HTTP or HTTPS URL.")
 
 
 def _validate(name: str) -> None:
