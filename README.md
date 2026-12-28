@@ -229,7 +229,7 @@ Server → client (streaming, multiple messages per query):
 { "type": "thinking_chunk",  "chunk": "...",                             "query_id": "uuid" }
 { "type": "tool_start",      "tool": "web_search", "args": {...},        "query_id": "uuid" }
 { "type": "tool_result",     "tool": "web_search", "result": "...",      "query_id": "uuid" }
-{ "type": "response",        "answer": "...", "model": "gemma4:e4b-mlx", "prompt_tokens": 4710, ... }
+{ "type": "response",        "answer": "...", "model": "gemma4:e4b", "prompt_tokens": 4710, ... }
 { "type": "critique",        "score": 4, "rubric_name": "realistic",     "query_id": "uuid" }
 ```
 
