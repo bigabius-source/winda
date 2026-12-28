@@ -486,3 +486,34 @@ class TestPinnedUserIsolation:
         assert col.get.call_args.kwargs["where"] == {
             "$and": [{"type": {"$eq": "pinned"}}, {"user_id": {"$eq": "alice"}}]
         }
+
+
+class TestPinnedLegacyDeduplication:
+    def test_write_pinned_reuses_migrated_legacy_id(self):
+        col = MagicMock()
+        col.get.side_effect = [
+            {"ids": [], "metadatas": []},
+            {"ids": [], "metadatas": []},
+            {"ids": ["legacy-pin"], "documents": ["same fact"]},
+        ]
+        svc = _make_service(col)
+        with patch("local.services.memory_service.ollama.embeddings", return_value={"embedding": FAKE_EMBEDDING}):
+            doc_id = svc.write_pinned("same fact", user_id="default")
+
+        assert doc_id == "legacy-pin"
+        assert col.upsert.call_args.kwargs["ids"] == ["legacy-pin"]
+        col.delete.assert_not_called()
+
+    def test_write_pinned_removes_existing_exact_duplicates(self):
+        col = MagicMock()
+        col.get.side_effect = [
+            {"ids": [], "metadatas": []},
+            {"ids": [], "metadatas": []},
+            {"ids": ["legacy-pin", "duplicate-pin"], "documents": ["same fact", "same fact"]},
+        ]
+        svc = _make_service(col)
+        with patch("local.services.memory_service.ollama.embeddings", return_value={"embedding": FAKE_EMBEDDING}):
+            doc_id = svc.write_pinned("same fact", user_id="default")
+
+        assert doc_id == "legacy-pin"
+        col.delete.assert_called_once_with(ids=["duplicate-pin"])
