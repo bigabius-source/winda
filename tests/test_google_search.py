@@ -401,7 +401,8 @@ def test_browser_endpoint_does_not_reuse_saved_pid_for_unrelated_process(tmp_pat
     def fake_popen(command, **kwargs):
         assert "--remote-debugging-port=0" in command
         (profile / "DevToolsActivePort").write_text(
-            "9333\\n/devtools/browser/fake-id\\n", encoding="ascii"
+            "9333" + chr(10) + "/devtools/browser/fake-id" + chr(10),
+            encoding="ascii",
         )
         return process
     monkeypatch.setattr(google_search_module.subprocess, "Popen", fake_popen)
