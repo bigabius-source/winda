@@ -994,59 +994,96 @@ class MainWindow(QMainWindow):
         self._session_id = session_id
         self._clear_log()
 
-        messages = self._conv.get_history(session_id) if self._conv else []
+        if self._conv:
+            messages = (
+                self._conv.get_transcript(session_id)
+                if hasattr(self._conv, "get_transcript")
+                else self._conv.get_history(session_id)
+            )
+        else:
+            messages = []
         engrams = (
             self._memory_service.get_session_engrams(session_id)
             if self._memory_service else []
         )
-        engram_idx = 0
+        engrams_by_query_id = {
+            str((item.get("metadata") or {}).get("query_id")): item
+            for item in engrams
+            if (item.get("metadata") or {}).get("query_id")
+        }
 
+        pending_query_id = ""
         i = 0
         while i < len(messages):
             msg = messages[i]
             role = msg.get("role", "")
             content = (msg.get("content") or "").strip()
 
-            if role == "user" and content:
-                snippet = content[:100].replace("\n", " ")
-                self.append_log(f"QUERY\n  {snippet}")
+            if role == "user":
+                pending_query_id = str(msg.get("query_id") or "")
+                if content:
+                    snippet = content[:100].replace("\n", " ")
+                    self.append_log(f"QUERY\n  {snippet}")
                 i += 1
-            elif role == "assistant":
-                # Collect contiguous assistant/tool turns as one response card
-                tool_calls = msg.get("tool_calls") or []
-                j = i + 1
-                # Skip intermediate tool results and assistant tool-call turns
-                # to find the final answer (last assistant turn in this exchange)
-                final_content = content
-                final_tool_calls = tool_calls
-                while j < len(messages) and messages[j].get("role") in ("tool", "assistant"):
-                    if messages[j].get("role") == "assistant":
-                        c = (messages[j].get("content") or "").strip()
-                        if c:
-                            final_content = c
-                        final_tool_calls = messages[j].get("tool_calls") or []
-                    j += 1
-                widget = StreamingResponseWidget("─")
-                widget.finalize("─", final_content, final_tool_calls)
+                continue
 
-                # Groundedness from stored tool calls
-                from local.agents.ollama_types import OllamaToolCall
-                tool_names = {OllamaToolCall.from_any(tc).name for tc in final_tool_calls}
-                widget.set_groundedness(_derive_groundedness(tool_names))
-
-                # Score + feedback from matching engram
-                if engram_idx < len(engrams):
-                    meta = engrams[engram_idx].get("metadata") or {}
-                    score = meta.get("critic_score")
-                    feedback = meta.get("critic_feedback") or ""
-                    if score is not None:
-                        widget.set_score(score, feedback)
-                    engram_idx += 1
-
-                self._insert_log_widget(widget)
-                i = j
-            else:
+            if role != "assistant":
                 i += 1
+                continue
+
+            final_content = content
+            pending_calls: list[dict] = []
+            completed_calls: list[dict] = []
+
+            def _collect_tool_calls(assistant_message: dict) -> None:
+                for tool_call in assistant_message.get("tool_calls") or []:
+                    function = tool_call.get("function") or {}
+                    name = function.get("name", "")
+                    if not name:
+                        continue
+                    raw_args = function.get("arguments") or {}
+                    args = raw_args if isinstance(raw_args, dict) else {}
+                    pending_calls.append({
+                        "tool": name, "args": args, "result": "", "sources": [],
+                    })
+
+            _collect_tool_calls(msg)
+            j = i + 1
+            while j < len(messages) and messages[j].get("role") in ("tool", "assistant"):
+                current = messages[j]
+                if current.get("role") == "tool":
+                    if pending_calls:
+                        call = pending_calls.pop(0)
+                        call["result"] = (current.get("content") or "").strip()
+                        call["sources"] = current.get("sources") or []
+                        completed_calls.append(call)
+                else:
+                    assistant_content = (current.get("content") or "").strip()
+                    if assistant_content:
+                        final_content = assistant_content
+                    _collect_tool_calls(current)
+                j += 1
+
+            # Keep any unmatched call visible rather than silently dropping it.
+            completed_calls.extend(pending_calls)
+            widget = StreamingResponseWidget("─")
+            query_id = str(msg.get("query_id") or pending_query_id)
+            widget.finalize("─", final_content, completed_calls, query_id=query_id)
+
+            tool_names = {call["tool"] for call in completed_calls}
+            widget.set_groundedness(_derive_groundedness(tool_names))
+
+            engram = engrams_by_query_id.get(query_id)
+            if engram:
+                meta = engram.get("metadata") or {}
+                score = meta.get("critic_score")
+                feedback = meta.get("critic_feedback") or ""
+                if score is not None:
+                    widget.set_score(score, feedback)
+
+            self._insert_log_widget(widget)
+            pending_query_id = ""
+            i = j
 
         self.append_log(f"── rejoined  {session_id[:8]}… ──")
         self._conversations_window._refresh()
