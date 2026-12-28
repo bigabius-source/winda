@@ -10,6 +10,7 @@ from local.services.model_service import ModelService
 
 def _service():
     service = ModelService.__new__(ModelService)
+    service._model_override = None
     service._conv = MagicMock()
     service._conv.get_history_snapshot.return_value = (
         [{"role": "user", "content": "Question"}, {"role": "assistant", "content": "Answer"}],
@@ -55,6 +56,27 @@ def test_compaction_uses_models_default_and_finite_timeout(monkeypatch):
     assert isinstance(result, CompactionResult)
     assert result.summary == "Short summary"
     assert result.error == ""
+
+
+def test_compaction_prefers_cli_model_override(monkeypatch):
+    service = _service()
+    service._model_override = "qwen3:0.6b"
+    configs = {
+        "generator": {"models": {"default": "gemma4:e4b"}, "ollama_timeout": 7},
+        "compaction": {
+            "tail_turns": 1,
+            "system_prompt": "Summarize.",
+            "summary_prefix": "[SUMMARY]",
+        },
+    }
+    monkeypatch.setattr("local.services.model_service.get_config", lambda name: configs[name])
+    client = MagicMock()
+    client.chat.return_value = SimpleNamespace(message=SimpleNamespace(content="Short summary"))
+    monkeypatch.setattr("ollama.Client", MagicMock(return_value=client))
+
+    service._compact(_envelope())
+
+    assert client.chat.call_args.kwargs["model"] == "qwen3:0.6b"
 
 
 def test_compaction_reports_missing_model_instead_of_silently_failing(monkeypatch):
