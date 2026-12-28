@@ -284,6 +284,30 @@ class TestHandleRequest:
         assert tool._captcha_timeout == 300.0
         assert tool._google_searches_per_query == 1
 
+    def test_searxng_reports_engine_failures_even_when_some_results_exist(self):
+        tool = _make_tool(provider="searxng")
+        response = MagicMock()
+        response.json.return_value = {
+            "results": [{"title": "Partial", "url": "https://example.com", "content": "snippet"}],
+            "unresponsive_engines": [{"engine": "duckduckgo", "error": "timeout"}],
+        }
+        with patch("httpx.get", return_value=response) as get:
+            result = tool._searxng_search("query")
+        get.assert_called_once()
+        assert "some SearXNG engines were unavailable" in result
+        assert "duckduckgo: timeout" in result
+
+    def test_searxng_empty_results_with_unresponsive_engines_is_an_error(self):
+        tool = _make_tool(provider="searxng")
+        response = MagicMock()
+        response.json.return_value = {
+            "results": [],
+            "unresponsive_engines": [["duckduckgo", "timeout"]],
+        }
+        with patch("httpx.get", return_value=response):
+            with pytest.raises(RuntimeError, match="duckduckgo: timeout"):
+                tool._searxng_search("query")
+
     def test_empty_query_is_reported_as_an_error_result(self):
         tool = _make_tool(provider="mock")
         with patch("local.tools.web_search_tool.get_config", return_value={
