@@ -18,6 +18,32 @@ from local.transport.zmq_pubsub import ZmqPublisher, ZmqSubscriber
 logger = logging.getLogger(__name__)
 
 
+def normalize_tool_name(name: str, schemas: list) -> str:
+    """Normalize a tool name using registered schemas and explicit aliases."""
+    registered = {
+        s.get("function", {}).get("name")
+        for s in schemas
+        if s.get("function", {}).get("name")
+    }
+    normalized = name.strip().lower()
+    for registered_name in registered:
+        if normalized == registered_name.lower():
+            return registered_name
+
+    # Only explicit aliases are safe. Substring matching can silently map
+    # a hallucinated short name (for example "web") to the wrong tool.
+    aliases = {
+        "google_search": "web_search",
+        "search_web": "web_search",
+        "fetch_web": "web_fetch",
+    }
+    alias = aliases.get(normalized)
+    if alias in registered:
+        logger.warning("ToolDispatcher: normalizing tool name %r → %r", name, alias)
+        return alias
+    return name
+
+
 class ToolDispatcher(Participant):
     """Synchronous bus helper for dispatching tool calls mid-generation.
 
@@ -98,25 +124,4 @@ class ToolDispatcher(Participant):
 
     def _normalize(self, name: str, schemas: list) -> str:
         """Map hallucinated or variant tool names to registered schema names."""
-        registered = {
-            s.get("function", {}).get("name")
-            for s in schemas
-            if s.get("function", {}).get("name")
-        }
-        normalized = name.strip().lower()
-        for registered_name in registered:
-            if normalized == registered_name.lower():
-                return registered_name
-
-        # Only explicit aliases are safe. Substring matching can silently map
-        # a hallucinated short name (for example "web") to the wrong tool.
-        aliases = {
-            "google_search": "web_search",
-            "search_web": "web_search",
-            "fetch_web": "web_fetch",
-        }
-        alias = aliases.get(normalized)
-        if alias in registered:
-            logger.warning("ToolDispatcher: normalizing tool name %r → %r", name, alias)
-            return alias
-        return name
+        return normalize_tool_name(name, schemas)

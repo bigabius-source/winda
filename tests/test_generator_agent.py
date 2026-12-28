@@ -57,10 +57,27 @@ def _make_agent(model="test-model", system_prompt="", tool_schemas=None) -> Gene
 
 def test_tool_timeout_covers_manual_google_captcha_window():
     agent = _make_agent()
+    agent._tool_schemas = [{"function": {"name": "web_search"}}]
     # Only the Google search call gets the manual CAPTCHA wait budget.
     assert agent._tool_timeout == 20
     assert agent._tool_timeout_for("web_search") >= 360
     assert agent._tool_timeout_for("web_fetch") == 20
+
+
+@pytest.mark.parametrize("alias", ["google_search", "search_web"])
+def test_google_search_alias_timeout_covers_manual_captcha_window(alias):
+    agent = _make_agent()
+    agent._tool_schemas = [{"function": {"name": "web_search"}}]
+    search_config = {
+        "provider": "noapi_google",
+        "timeout": 30,
+        "manual_captcha_timeout": 300,
+    }
+    with patch(
+        "local.agents.generator_agent.get_config",
+        return_value=search_config,
+    ):
+        assert agent._tool_timeout_for(alias) == 360
 
 
 # ---------------------------------------------------------------------------

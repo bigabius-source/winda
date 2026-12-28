@@ -32,7 +32,7 @@ from local.protocol.subjects import (
 )
 from local.protocol.types import Attachment
 from local.services.conversation_service import ConversationService
-from local.tools.tool_dispatcher import ToolDispatcher
+from local.tools.tool_dispatcher import ToolDispatcher, normalize_tool_name
 from local.transport.bus_config import make_participant_bus
 
 logger = logging.getLogger(__name__)
@@ -561,7 +561,8 @@ class GeneratorAgent(BaseAgent):
     def _tool_timeout_for(self, tool_name: str) -> float:
         """Use the CAPTCHA wait budget only for web_search, not every tool."""
         timeout = self._tool_timeout
-        if tool_name == "web_search":
+        normalized_tool_name = normalize_tool_name(tool_name, self._tool_schemas)
+        if normalized_tool_name == "web_search":
             search_cfg = get_config("web_search") or {}
             if search_cfg.get("provider", "noapi_google") in (
                 "noapi_google", "google", "google_browser"
