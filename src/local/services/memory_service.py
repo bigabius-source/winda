@@ -63,6 +63,8 @@ class MemoryService:
         """
         cfg = get_config("memory")
         self._embed_model = embed_model or cfg.get("embed_model", "nomic-embed-text")
+        self._embedding_timeout = float(cfg.get("embedding_timeout", 120))
+        self._ollama_client = ollama.Client(timeout=self._embedding_timeout)
         self._n_results = n_results or cfg.get("n_results", 5)
         path = str(resolve_chroma_path(chroma_path or cfg.get("chroma_path", ".chroma")))
         name = collection_name or cfg.get("collection", "local_memory")
@@ -476,11 +478,11 @@ class MemoryService:
     # ------------------------------------------------------------------
 
     def _embed_document(self, text: str) -> list[float]:
-        resp = ollama.embeddings(model=self._embed_model, prompt=f"search_document: {text}")
+        resp = self._ollama_client.embeddings(model=self._embed_model, prompt=f"search_document: {text}")
         return self._normalize(resp["embedding"])
 
     def _embed_query(self, text: str) -> list[float]:
-        resp = ollama.embeddings(model=self._embed_model, prompt=f"search_query: {text}")
+        resp = self._ollama_client.embeddings(model=self._embed_model, prompt=f"search_query: {text}")
         return self._normalize(resp["embedding"])
 
     @staticmethod
