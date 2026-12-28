@@ -1,7 +1,9 @@
-"""Minimal Google Search backend for LoCAL2.
+"""Google Search through a visible, persistent system Chromium browser.
 
-Uses Playwright Chromium directly instead of running an external MCP process.
-Only Google search results are implemented; page fetching remains in WebFetchTool.
+The browser is started as a normal desktop process with a dedicated Winda
+profile and controlled over loopback CDP. CAPTCHA challenges are never solved
+automatically: the browser is brought to the foreground and the same search
+waits for the user to complete the challenge.
 """
 from __future__ import annotations
 
@@ -9,215 +11,280 @@ import asyncio
 import json
 import logging
 import os
-import tempfile
+import shutil
+import socket
+import subprocess
+import threading
 import time
-from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import parse_qs, urlencode, urlparse
+
+import httpx
 
 from local.data_dir import get_data_dir
 
 logger = logging.getLogger(__name__)
 
-_CAPTCHA_MESSAGE = (
-    "Google blocked this automated search with a CAPTCHA or "
-    "rate limit. Try again later; no results were retrieved."
-)
+_PROCESS: subprocess.Popen | None = None
+_PORT: int | None = None
+_PROCESS_LOCK = threading.Lock()
+_SEARCH_LOCK = threading.Lock()
 
 
-def _remaining_ms(deadline: float) -> int:
-    remaining = deadline - time.monotonic()
-    if remaining <= 0:
-        raise TimeoutError("Google search exceeded its overall timeout.")
-    return max(1, int(remaining * 1000))
+def _find_browser() -> str:
+    """Find a regular installed Chromium-family browser."""
+    configured = os.environ.get("LOCAL2_BROWSER_PATH", "").strip()
+    candidates = [configured] if configured else []
+    for name in ("chrome", "google-chrome", "google-chrome-stable",
+                 "chromium", "chromium-browser", "msedge", "microsoft-edge"):
+        found = shutil.which(name)
+        if found:
+            candidates.append(found)
 
+    if os.name == "nt":
+        roots = [
+            Path(os.environ.get("PROGRAMFILES", "C:/Program Files")),
+            Path(os.environ.get("PROGRAMFILES(X86)", "C:/Program Files (x86)")),
+            Path(os.environ.get("LOCALAPPDATA", "")),
+        ]
+        for root in roots:
+            candidates.extend([
+                root / "Google/Chrome/Application/chrome.exe",
+                root / "Microsoft/Edge/Application/msedge.exe",
+                root / "Chromium/Application/chrome.exe",
+            ])
+    elif sys_platform_is_macos():
+        candidates.extend([
+            Path("/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"),
+            Path("/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge"),
+            Path("/Applications/Chromium.app/Contents/MacOS/Chromium"),
+        ])
 
-async def _load_context(browser, cookie_path: Path):
-    kwargs = {"locale": "en-US", "viewport": {"width": 1280, "height": 900}}
-    if cookie_path.is_file():
-        try:
-            return await browser.new_context(storage_state=str(cookie_path), **kwargs)
-        except Exception as exc:
-            # A truncated or invalid state file must not permanently disable search.
-            backup = cookie_path.with_name(cookie_path.name + ".bak")
-            try:
-                os.replace(cookie_path, backup)
-            except OSError:
-                logger.warning("Could not quarantine invalid Google state file: %s", exc)
-            else:
-                logger.warning("Invalid Google state file moved to %s", backup)
-    return await browser.new_context(**kwargs)
-
-
-async def _save_storage_state(context, cookie_path: Path) -> None:
-    """Persist browser state atomically so interruption cannot corrupt the file."""
-    cookie_path.parent.mkdir(parents=True, exist_ok=True)
-    state = await context.storage_state()
-    fd, temp_name = tempfile.mkstemp(
-        prefix=cookie_path.name + ".", suffix=".tmp", dir=str(cookie_path.parent)
+    for candidate in candidates:
+        if candidate and Path(candidate).is_file():
+            return str(candidate)
+    raise RuntimeError(
+        "Google Search needs an installed Chrome, Edge, or Chromium browser. "
+        "Install one, then restart Winda. No headless or stealth fallback is used."
     )
+
+
+def sys_platform_is_macos() -> bool:
+    import sys
+    return sys.platform == "darwin"
+
+
+def _free_port() -> int:
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+def _browser_endpoint(timeout: float = 12.0) -> str:
+    global _PROCESS, _PORT
+    with _PROCESS_LOCK:
+        if _PROCESS is not None and _PROCESS.poll() is not None:
+            _PROCESS = None
+            _PORT = None
+        if _PROCESS is None:
+            executable = _find_browser()
+            profile = get_data_dir() / "google-browser-profile"
+            profile.mkdir(parents=True, exist_ok=True)
+            port = _free_port()
+            command = [
+                executable,
+                f"--remote-debugging-address=127.0.0.1",
+                f"--remote-debugging-port={port}",
+                f"--user-data-dir={profile}",
+                "--no-first-run",
+                "--no-default-browser-check",
+                "--new-window",
+                "about:blank",
+            ]
+            kwargs = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
+                      "stderr": subprocess.DEVNULL, "close_fds": True}
+            if os.name == "nt":
+                kwargs["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
+            else:
+                kwargs["start_new_session"] = True
+            _PROCESS = subprocess.Popen(command, **kwargs)
+            _PORT = port
+
+        port = _PORT
+        deadline = time.monotonic() + timeout
+        endpoint = f"http://127.0.0.1:{port}"
+        while time.monotonic() < deadline:
+            if _PROCESS is None or _PROCESS.poll() is not None:
+                _PROCESS = None
+                _PORT = None
+                raise RuntimeError("The Google browser exited during startup.")
+            try:
+                response = httpx.get(f"{endpoint}/json/version", timeout=0.5,
+                                     trust_env=False)
+                response.raise_for_status()
+                if response.json().get("webSocketDebuggerUrl"):
+                    return endpoint
+            except Exception:
+                time.sleep(0.15)
+        raise TimeoutError("The Google browser did not expose its local CDP endpoint.")
+
+
+def _is_captcha(url: str, html: str) -> bool:
+    lower = html.lower()
+    return ("/sorry/" in url or "captcha-form" in lower
+            or "recaptcha" in lower or "unusual traffic" in lower)
+
+
+def _parse_results_payload(payload: dict, max_results: int) -> list[dict]:
+    results = []
+    seen = set()
+    for item in payload:
+        url = str(item.get("url") or "").strip()
+        title = str(item.get("title") or "").strip()
+        if not title or not url or url in seen:
+            continue
+        seen.add(url)
+        results.append({"title": title, "url": url,
+                        "snippet": str(item.get("snippet") or "").strip()})
+        if len(results) >= max_results:
+            break
+    return results
+
+
+async def _resolve_google_redirect(url: str) -> str:
+    """Resolve Google's /goto or /url wrapper without fetching the destination."""
+    parsed = urlparse(url)
+    if parsed.scheme not in ("http", "https") or parsed.hostname not in (
+        "google.com", "www.google.com"
+    ):
+        return url
+    if not (parsed.path.startswith("/goto") or parsed.path.startswith("/url")):
+        return url
     try:
-        with os.fdopen(fd, "w", encoding="utf-8") as stream:
-            json.dump(state, stream, ensure_ascii=False)
-            stream.flush()
-            os.fsync(stream.fileno())
-        os.replace(temp_name, cookie_path)
-    finally:
-        try:
-            os.unlink(temp_name)
-        except FileNotFoundError:
-            pass
+        async with httpx.AsyncClient(follow_redirects=False, timeout=5,
+                                     trust_env=False) as client:
+            response = await client.get(url)
+        location = response.headers.get("location", "")
+        target = urlparse(location)
+        if target.scheme in ("http", "https") and target.netloc:
+            return location
+        params = parse_qs(parsed.query)
+        for key in ("url", "q"):
+            value = params.get(key, [""])[0]
+            target = urlparse(value)
+            if target.scheme in ("http", "https") and target.netloc:
+                return value
+    except Exception:
+        logger.debug("Could not resolve Google redirect %s", url, exc_info=True)
+    return url
 
 
-async def _search_google_async(query: str, max_results: int, timeout: float) -> str:
-    """Search Google in Chromium and return titles, URLs, and snippets."""
+async def _search_google_async(query: str, max_results: int, timeout: float,
+                               captcha_timeout: float, on_captcha=None) -> str:
     try:
         from playwright.async_api import async_playwright
     except ImportError as exc:
-        raise RuntimeError(
-            "Google search requires Playwright. Install project dependencies, "
-            "then run: python -m playwright install chromium"
-        ) from exc
+        raise RuntimeError("Google Search requires the Playwright Python package.") from exc
 
-    cookie_path = get_data_dir() / "google_search_state.json"
+    endpoint = await asyncio.to_thread(_browser_endpoint)
     params = urlencode({"q": query, "num": max(10, max_results + 5), "hl": "en"})
     search_url = f"https://www.google.com/search?{params}"
-    deadline = time.monotonic() + max(1.0, float(timeout))
-    should_persist_state = False
-
+    page_deadline = time.monotonic() + max(5.0, timeout)
+    captcha_deadline = None
     async with async_playwright() as playwright:
+        browser = await playwright.chromium.connect_over_cdp(endpoint, timeout=10000)
         try:
-            browser = await playwright.chromium.launch(
-                headless=True, timeout=_remaining_ms(deadline)
-            )
-        except Exception as exc:
-            error_text = str(exc).lower()
-            if "executable doesn't exist" in error_text or "browser has been closed" in error_text:
-                raise RuntimeError(
-                    "Google Search needs Chromium. Install it with: "
-                    "python -m playwright install chromium"
-                ) from exc
-            raise
-        context = None
-        page = None
-        try:
-            context = await asyncio.wait_for(
-                _load_context(browser, cookie_path),
-                timeout=max(0.001, deadline - time.monotonic()),
-            )
-            page = await asyncio.wait_for(
-                context.new_page(),
-                timeout=max(0.001, deadline - time.monotonic()),
-            )
-            await page.goto(
-                search_url,
-                wait_until="domcontentloaded",
-                timeout=_remaining_ms(deadline),
-            )
+            context = browser.contexts[0] if browser.contexts else await browser.new_context()
+            page = await context.new_page()
+            try:
+                await page.goto(search_url, wait_until="domcontentloaded",
+                                timeout=max(1000, int((page_deadline-time.monotonic())*1000)))
+                while True:
+                    html = await page.content()
+                    if _is_captcha(page.url, html):
+                        if captcha_deadline is None:
+                            captcha_deadline = time.monotonic() + max(1.0, captcha_timeout)
+                            await page.bring_to_front()
+                            if on_captcha:
+                                on_captcha({"status": "captcha_required",
+                                            "message": "Google needs a manual CAPTCHA check. Complete it in the browser window; this search will continue automatically."})
+                        if time.monotonic() >= captcha_deadline:
+                            raise TimeoutError(
+                                "Google CAPTCHA was not completed before the configured "
+                                "manual_captcha_timeout expired."
+                            )
+                        await asyncio.sleep(1)
+                        try:
+                            await page.wait_for_load_state("domcontentloaded", timeout=1500)
+                        except Exception:
+                            pass
+                        continue
 
-            # Reject optional cookies; do not silently consent on the user's behalf.
-            for selector in (
-                "button:has-text('Reject all')",
-                "button:has-text('Alle ablehnen')",
-                "button:has-text('Tout refuser')",
-                "button:has-text('Rechazar todo')",
-            ):
-                try:
-                    button = page.locator(selector)
-                    if await button.count():
-                        await button.first.click(
-                            timeout=min(1500, _remaining_ms(deadline))
-                        )
+                    if await page.locator("#search").count():
                         break
-                except TimeoutError:
-                    raise
-                except Exception:
-                    pass
+                    if time.monotonic() >= page_deadline:
+                        raise TimeoutError("Google did not load a searchable results page.")
+                    await asyncio.sleep(0.5)
 
-            if "/sorry/" in page.url or await page.locator(
-                "form[action*='sorry'], iframe[src*='recaptcha'], #captcha-form"
-            ).count():
-                return _CAPTCHA_MESSAGE
-
-            await page.locator("div#search").wait_for(
-                state="visible", timeout=_remaining_ms(deadline)
-            )
-
-            results = await asyncio.wait_for(
-                page.evaluate(
-                    """(limit) => {
-                        const out = [];
-                        const seen = new Set();
-                        const cards = document.querySelectorAll(
-                            'div#search div.MjjYud, div#search div.g'
-                        );
-                        for (const card of cards) {
-                            if (out.length >= limit) break;
-                            const heading = card.querySelector('a[href^="http"] h3');
-                            if (!heading) continue;
-                            const link = heading.closest('a');
-                            if (!link || seen.has(link.href)) continue;
-                            seen.add(link.href);
-                            const snippet = card.querySelector(
-                                'div.VwiC3b, div[data-sncf], div.IsZvec, span.aCOpRe'
-                            );
-                            out.push({
-                                title: heading.innerText.trim(),
-                                url: link.href,
-                                snippet: snippet ? snippet.innerText.trim() : ''
-                            });
+                raw = await page.evaluate("""(limit) => {
+                    const out = [];
+                    const seen = new Set();
+                    const root = document.querySelector('#search');
+                    if (!root) return out;
+                    for (const h3 of root.querySelectorAll('h3')) {
+                        if (out.length >= limit) break;
+                        const a = h3.closest('a');
+                        if (!a || !a.href || seen.has(a.href)) continue;
+                        const u = new URL(a.href);
+                        if (!['http:', 'https:'].includes(u.protocol)) continue;
+                        seen.add(a.href);
+                        let card = h3;
+                        for (let i=0; i<6 && card.parentElement; i++) {
+                            card = card.parentElement;
+                            if (card.innerText && card.innerText.length > h3.innerText.length + 30) break;
                         }
-                        return out;
-                    }""",
-                    max_results,
-                ),
-                timeout=max(0.001, deadline - time.monotonic()),
-            )
-
-            if not results:
-                return f"[{date.today()}] Google returned no parseable results for: {query}"
-
-            should_persist_state = True
-            lines = [f"[{date.today()}] Google Search: {query}\n"]
-            for index, result in enumerate(results[:max_results], 1):
-                lines.append(f"{index}. {result['title']}")
-                lines.append(f"   URL: {result['url']}")
-                if result.get("snippet"):
-                    lines.append(f"   {result['snippet']}")
-                lines.append("")
-            return "\n".join(lines)
-
-        except Exception as exc:
-            logger.warning("Google search failed for %r: %s", query, exc)
-            if page is not None and "/sorry/" in page.url:
-                return _CAPTCHA_MESSAGE
-            raise
+                        const snippetNode = card.querySelector(
+                            '.VwiC3b,[data-sncf],.IsZvec,.aCOpRe'
+                        );
+                        out.push({title: h3.innerText.trim(), url: a.href,
+                                  snippet: snippetNode ? snippetNode.innerText.trim() : ''});
+                    }
+                    return out;
+                }""", max_results)
+                results = _parse_results_payload(raw, max_results)
+                if not results:
+                    raise RuntimeError(
+                        "Google results page loaded, but no organic results could be parsed "
+                        "(parse_drift). The page was not treated as an empty search."
+                    )
+                resolved = await asyncio.gather(*[
+                    _resolve_google_redirect(item["url"]) for item in results
+                ])
+                for item, url in zip(results, resolved):
+                    item["url"] = url
+                lines = [f"[{date.today()}] Google Search (local browser): {query}\n"]
+                for index, item in enumerate(results, 1):
+                    lines.append(f"{index}. {item['title']}\n   URL: {item['url']}")
+                    if item["snippet"]:
+                        lines.append(f"   {item['snippet']}")
+                    lines.append("")
+                return "\n".join(lines)
+            finally:
+                await page.close()
         finally:
-            if context is not None:
-                if should_persist_state:
-                    try:
-                        await _save_storage_state(context, cookie_path)
-                    except Exception:
-                        logger.debug("Could not persist Google browser state", exc_info=True)
-                await browser.close()
+            # Disconnect the CDP client only; do not close the user's browser process.
+            await browser.close()
 
 
-def google_search(query: str, max_results: int = 5, timeout: float = 30) -> str:
-    """Synchronous entry point used by WebSearchTool."""
+def google_search(query: str, max_results: int = 5, timeout: float = 30,
+                  captcha_timeout: float = 300, on_captcha=None) -> str:
+    """Search Google; pause for manual CAPTCHA completion when needed."""
     query = query.strip()
     if not query:
         return "Search query is empty."
-    safe_timeout = max(1.0, float(timeout))
-    coroutine_args = (query, max(1, min(int(max_results), 10)), safe_timeout)
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return asyncio.run(_search_google_async(*coroutine_args))
-
-    # asyncio.run() cannot be nested in the caller's event loop. Playwright's
-    # async API must run on its own loop, so isolate it in a worker thread.
-    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="google-search") as pool:
-        return pool.submit(
-            lambda: asyncio.run(_search_google_async(*coroutine_args))
-        ).result()
+    with _SEARCH_LOCK:
+        return asyncio.run(_search_google_async(
+            query, max(1, min(int(max_results), 10)), float(timeout),
+            float(captcha_timeout), on_captcha,
+        ))
