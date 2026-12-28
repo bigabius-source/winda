@@ -306,15 +306,17 @@ class ConversationService:
         result.sort(key=lambda x: x["last_active"], reverse=True)
         return result
 
-    @_synchronized
     def delete_session(self, session_id: str) -> None:
-        """Remove a session entirely."""
+        """Wait for active work to finish before removing a session."""
+        with self.session_operation(session_id):
+            self._delete_session_locked(session_id)
+
+    @_synchronized
+    def _delete_session_locked(self, session_id: str) -> None:
         self._sessions.pop(session_id, None)
         self._revisions.pop(session_id, None)
         self._biscuits.pop(session_id, None)
-        operation_lock = self._operation_locks.get(session_id)
-        if operation_lock is None or not operation_lock.locked():
-            self._operation_locks.pop(session_id, None)
+        self._operation_locks.pop(session_id, None)
         self._save()
 
     @_synchronized
