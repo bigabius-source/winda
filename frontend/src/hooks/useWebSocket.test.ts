@@ -39,7 +39,7 @@ class FakeWebSocket {
 describe("useWebSocket", () => {
   beforeEach(() => {
     mocks.effects = [];
-    FakeWebSocket.instances = [];
+    FakeWebSocket.instances.length = 0;
     vi.stubGlobal("WebSocket", FakeWebSocket);
   });
 
@@ -54,15 +54,15 @@ describe("useWebSocket", () => {
     useWebSocket(firstUrl);
     const firstEffect = mocks.effects[0];
     expect(firstEffect.dependencies).toEqual([firstUrl]);
-    const firstCleanup = firstEffect.effect as () => void;
 
-    firstEffect.effect();
+    const firstCleanup = firstEffect.effect();
+    expect(firstCleanup).toBeTypeOf("function");
     const firstInstance = FakeWebSocket.instances[0];
     expect(firstInstance).toBeDefined();
     expect(firstInstance.url).toBe(firstUrl);
 
-    // A URL change causes React to run the old effect cleanup before the new effect.
-    firstCleanup();
+    // React runs the previous effect cleanup before connecting to the new URL.
+    (firstCleanup as () => void)();
     expect(firstInstance.close).toHaveBeenCalledWith(
       1000,
       "Chat session changed or component unmounted",
