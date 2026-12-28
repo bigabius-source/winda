@@ -157,7 +157,11 @@ class TestHandleRequest:
     def test_result_published_to_correct_subject(self):
         tool = _make_tool()
         envelope = _make_request_envelope("test", correlation_id="abc-123")
-        tool._handle_request(envelope)
+        with patch("local.tools.web_search_tool.get_config", return_value={
+            "provider": "mock", "searxng_url": "http://localhost:8080",
+            "max_results": 3, "timeout": 5,
+        }):
+            tool._handle_request(envelope)
         call_args = tool._pub.publish.call_args
         result_env = call_args[0][0]
         assert result_env.subject == TOOL_RESULT_WEB_SEARCH
@@ -172,14 +176,21 @@ class TestHandleRequest:
     def test_result_payload_contains_result_string(self):
         tool = _make_tool()
         envelope = _make_request_envelope("hello")
-        tool._handle_request(envelope)
+        with patch("local.tools.web_search_tool.get_config", return_value={
+            "provider": "mock", "searxng_url": "http://localhost:8080",
+            "max_results": 3, "timeout": 5,
+        }):
+            tool._handle_request(envelope)
         result_env = tool._pub.publish.call_args[0][0]
         assert isinstance(result_env.result, str)
         assert len(result_env.result) > 0
 
     def test_search_exception_returns_error_string(self):
         tool = _make_tool(provider="searxng")
-        with patch.object(tool, "_searxng_search", side_effect=Exception("connection refused")):
+        with patch("local.tools.web_search_tool.get_config", return_value={
+            "provider": "searxng", "searxng_url": "http://localhost:8080",
+            "max_results": 3, "timeout": 5,
+        }), patch.object(tool, "_searxng_search", side_effect=Exception("connection refused")):
             envelope = _make_request_envelope("test")
             tool._handle_request(envelope)
         result_env = tool._pub.publish.call_args[0][0]
@@ -220,7 +231,11 @@ class TestGoogleProvider:
 
 def test_published_search_result_is_marked_as_untrusted():
     tool = _make_tool()
-    tool._handle_request(_make_request_envelope("test"))
+    with patch("local.tools.web_search_tool.get_config", return_value={
+        "provider": "mock", "searxng_url": "http://localhost:8080",
+        "max_results": 3, "timeout": 5,
+    }):
+        tool._handle_request(_make_request_envelope("test"))
     result_env = tool._pub.publish.call_args[0][0]
     assert result_env.result.startswith("[BEGIN UNTRUSTED WEB SEARCH DATA]")
     assert result_env.result.endswith("[END UNTRUSTED WEB SEARCH DATA]")
