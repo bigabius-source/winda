@@ -74,6 +74,7 @@ export interface ResponseEvent {
   query_id: string;
   prompt_tokens: number;
   model?: string;
+  error?: boolean;
   capsules?:    Array<{ content: string; score: number }>;
   candidates?:  Array<{ content: string; score: number }>;
   pinned_facts?: PinnedFact[];
