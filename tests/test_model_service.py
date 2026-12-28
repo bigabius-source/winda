@@ -13,7 +13,12 @@ def _service():
     service._model_override = None
     service._conv = MagicMock()
     service._conv.get_history_snapshot.return_value = (
-        [{"role": "user", "content": "Question"}, {"role": "assistant", "content": "Answer"}],
+        [
+            {"role": "user", "content": "Earlier question"},
+            {"role": "assistant", "content": "Earlier answer"},
+            {"role": "user", "content": "Question"},
+            {"role": "assistant", "content": "Answer"},
+        ],
         1,
     )
     service._conv.get_token_count.return_value = 100
@@ -77,6 +82,42 @@ def test_compaction_prefers_cli_model_override(monkeypatch):
     service._compact(_envelope())
 
     assert client.chat.call_args.kwargs["model"] == "qwen3:0.6b"
+
+
+def test_compaction_keeps_complete_tool_call_turn_and_summarizes_only_prefix(monkeypatch):
+    service = _service()
+    history = [
+        {"role": "user", "content": "Earlier question"},
+        {"role": "assistant", "content": "Earlier answer"},
+        {"role": "user", "content": "Find something"},
+        {"role": "assistant", "content": "", "tool_calls": [
+            {"function": {"name": "web_search", "arguments": {"query": "example"}}}
+        ]},
+        {"role": "tool", "content": "Search results", "name": "web_search"},
+        {"role": "assistant", "content": "Final answer"},
+    ]
+    service._conv.get_history_snapshot.return_value = (history, 1)
+    configs = {
+        "generator": {"models": {"default": "gemma4:e4b"}, "ollama_timeout": 7},
+        "compaction": {
+            "tail_turns": 1,
+            "system_prompt": "Summarize.",
+            "summary_prefix": "[SUMMARY]",
+        },
+    }
+    monkeypatch.setattr("local.services.model_service.get_config", lambda name: configs[name])
+    client = MagicMock()
+    client.chat.return_value = SimpleNamespace(message=SimpleNamespace(content="Earlier summary"))
+    monkeypatch.setattr("ollama.Client", MagicMock(return_value=client))
+
+    service._compact(_envelope())
+
+    summary_input = client.chat.call_args.kwargs["messages"][1]["content"]
+    assert "Earlier question" in summary_input
+    assert "Find something" not in summary_input
+    compacted = service._conv.replace_messages_if_revision.call_args.args[1]
+    assert compacted[0]["content"] == "[SUMMARY] Earlier summary"
+    assert compacted[1:] == history[2:]
 
 
 def test_compaction_reports_missing_model_instead_of_silently_failing(monkeypatch):
