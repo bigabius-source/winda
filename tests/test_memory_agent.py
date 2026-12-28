@@ -33,6 +33,7 @@ def _make_envelope(query: str, answer: str, error: bool = False, query_id: str =
 class TestBackgroundDispatch:
     def test_generation_is_queued_without_blocking_dispatch(self):
         agent, memory, llm = _make_agent()
+        llm.chat.return_value = ('{"intent": "fact", "entities": []}', "")
         agent._dispatch(_make_envelope("Q", "A"))
         assert agent._background_queue.qsize() == 1
         llm.chat.assert_not_called()
