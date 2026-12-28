@@ -11,7 +11,7 @@ def _envelope(subject, payload, *, query_id="query-1"):
         sender_id="test",
         payload=payload,
         correlation_id="tool-call-1",
-        metadata={"query_id": query_id},
+        metadata={"query_id": query_id, "session_id": "session-1"},
     )
 
 
@@ -30,6 +30,7 @@ def test_google_captcha_intervention_is_forwarded_with_parent_query_id():
         "status": "captcha_required",
         "message": "Complete CAPTCHA in the browser.",
         "query_id": "query-1",
+        "session_id": "session-1",
     }
 
 
