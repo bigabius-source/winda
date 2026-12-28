@@ -496,3 +496,25 @@ def test_browser_endpoint_fails_closed_if_saved_pid_ownership_changes_during_pro
 
     assert state_path.exists()
     assert google_search_module._PROCESS is None
+
+
+
+def test_google_search_rejects_unresolved_redirect_wrappers():
+    from local.tools.google_search import _require_resolved_google_redirects
+
+    with pytest.raises(RuntimeError, match="unresolved redirect wrappers"):
+        _require_resolved_google_redirects([
+            {
+                "title": "Opaque result",
+                "url": "https://www.google.com/goto?token=opaque",
+            },
+        ])
+
+
+def test_google_search_accepts_direct_links_after_redirect_resolution():
+    from local.tools.google_search import _require_resolved_google_redirects
+
+    _require_resolved_google_redirects([
+        {"title": "Direct result", "url": "https://example.com/article"},
+        {"title": "Google homepage", "url": "https://www.google.com/search?q=winda"},
+    ])

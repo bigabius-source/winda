@@ -383,6 +383,34 @@ def _parse_results_payload(payload: dict, max_results: int) -> list[dict]:
     return results
 
 
+def _is_google_redirect_wrapper(url: str) -> bool:
+    """Identify Google URL/goto wrappers that must not escape as result links."""
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return False
+    return (
+        parsed.scheme in ("http", "https")
+        and parsed.hostname in ("google.com", "www.google.com")
+        and parsed.path.startswith(("/goto", "/url"))
+    )
+
+
+def _require_resolved_google_redirects(results: list[dict]) -> None:
+    """Fail the Google result set rather than returning opaque redirect URLs."""
+    unresolved = [
+        str(item.get("title") or "untitled result")
+        for item in results
+        if _is_google_redirect_wrapper(str(item.get("url") or ""))
+    ]
+    if unresolved:
+        titles = ", ".join(unresolved[:3])
+        raise RuntimeError(
+            "Google returned unresolved redirect wrappers for "
+            f"{titles}; refusing to pass unusable result links to the model."
+        )
+
+
 async def _capture_redirect_with_browser(context, url: str) -> str:
     """Capture the first external redirect URL and abort before loading its page."""
     if context is None or not hasattr(context, "new_page"):
@@ -631,6 +659,7 @@ async def _search_google_async(query: str, max_results: int, timeout: float,
                 ])
                 for item, url in zip(results, resolved):
                     item["url"] = url
+                _require_resolved_google_redirects(results)
                 lines = [f"[{date.today()}] Google Search (local browser): {query}\n"]
                 for index, item in enumerate(results, 1):
                     lines.append(f"{index}. {item['title']}\n   URL: {item['url']}")
