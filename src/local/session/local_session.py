@@ -133,9 +133,10 @@ class LoCALSession:
         )
         sub = ZmqSubscriber(PROXY_BACKEND_ADDR, subscriptions=OBSERVE, bind=False)
         self._publisher.publish(envelope)
-        deadline = time.time() + timeout
+        deadline = time.monotonic() + timeout
+        response_received = False
         try:
-            while time.time() < deadline:
+            while time.monotonic() < deadline:
                 msg = sub.receive_with_timeout(200)
                 if msg is None:
                     continue
@@ -146,8 +147,9 @@ class LoCALSession:
                     continue
                 yield msg
                 if msg.subject == RESPONSE_GENERATION:
-                    trail_deadline = time.time() + _CRITIQUE_TRAIL_SECONDS
-                    while time.time() < trail_deadline:
+                    response_received = True
+                    trail_deadline = time.monotonic() + _CRITIQUE_TRAIL_SECONDS
+                    while time.monotonic() < trail_deadline:
                         trail = sub.receive_with_timeout(200)
                         if trail is not None and (
                             trail.correlation_id == query_id
@@ -157,5 +159,24 @@ class LoCALSession:
                             if trail.subject == CRITIQUE:
                                 return
                     return
+            if not response_received:
+                yield MessageEnvelope.create(
+                    message_type="response",
+                    subject=RESPONSE_GENERATION,
+                    sender_id="local-session",
+                    payload={
+                        "answer": (
+                            f"[error: Request timed out after {timeout:g}s while waiting "
+                            "for the local agents. Check Ollama and memory service logs.]"
+                        ),
+                        "thinking": "",
+                        "tool_calls": [],
+                        "session_id": self.session_id,
+                        "query_id": query_id,
+                        "error": True,
+                    },
+                    correlation_id=query_id,
+                    metadata={"session_id": self.session_id, "user_id": self.user_id},
+                )
         finally:
             sub.close()
