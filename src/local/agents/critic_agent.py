@@ -169,7 +169,7 @@ class CriticAgent(BaseAgent):
             logger.warning("CriticAgent: Ollama model returned an empty response")
             return None, ""
 
-        m = re.search(r'\[RESULT\]\s*([1-5])', text)
+        m = re.search(r'\[RESULT\]\s*([1-5])(?=\s|$)', text)
         score = int(m.group(1)) if m else None
         if score is None:
             logger.warning("CriticAgent: could not parse score from: %r", text[:120])

@@ -118,6 +118,12 @@ class TestGradeScoreParsing:
         score, _ = agent._grade("Q", "A", "rubric text")
         assert score is None
 
+    @pytest.mark.parametrize("raw_score", ["10", "4.5", "1x"])
+    def test_rejects_non_integer_result_values(self, raw_score):
+        agent, _ = _make_agent(f"Feedback: Invalid score. [RESULT] {raw_score}")
+        score, _ = agent._grade("Q", "A", "rubric text")
+        assert score is None
+
 
 # ------------------------------------------------------------------
 # _grade: feedback extraction
