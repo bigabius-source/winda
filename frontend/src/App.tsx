@@ -74,10 +74,10 @@ export default function App() {
   async function handleSelectSession(id: string) {
     if (id === activeSessionId) return;
     lastRequestedSessionRef.current = id;
-    const msgs = await loadSession(id);
+    const loaded = await loadSession(id);
     if (lastRequestedSessionRef.current !== id) return;
     setActiveSessionId(id);
-    loadHistory(msgs);
+    loadHistory(loaded.messages, loaded.tokenCount);
   }
 
   const handleNewChat = useCallback(() => {
