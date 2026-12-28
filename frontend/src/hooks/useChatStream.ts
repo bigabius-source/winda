@@ -46,6 +46,7 @@ export function useChatStream(
   useEffect(() => {
     return onMessage((raw) => {
       if (!isGatewayEvent(raw)) return;
+      if (raw.type === "compaction_result" && raw.session_id !== sessionId) return;
       dispatch(raw);
       if (raw.type === "response") onResponseRef.current?.();
     });
@@ -53,7 +54,7 @@ export function useChatStream(
 
   const sendQuery = useCallback(
     (query: string, attachments?: Attachment[]) => {
-      if (readyState !== "open" || !query.trim()) return;
+      if (!query.trim()) return;
       const message: ChatMessage = {
         id: randomUUID(),
         role: "user",
@@ -65,7 +66,7 @@ export function useChatStream(
       if (attachments?.length) payload.attachments = attachments;
       sendJson(payload);
     },
-    [readyState, sendJson, sessionId, wsUrl]
+    [sendJson, sessionId, wsUrl]
   );
 
   const loadHistory = useCallback((msgs: ChatMessage[]) => {
