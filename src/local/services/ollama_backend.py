@@ -98,9 +98,11 @@ class OllamaBackend:
         if message is None:
             logger.warning("OllamaBackend: model=%s returned a response without a message", self.model)
             return "", ""
-        text = (getattr(message, "content", None) or "").strip()
+        raw_text = getattr(message, "content", None)
+        text = raw_text.strip() if isinstance(raw_text, str) else ""
         # thinking is on response.message, not response, for the chat endpoint
-        thinking = (getattr(message, "thinking", None) or "").strip()
+        raw_thinking = getattr(message, "thinking", None)
+        thinking = raw_thinking.strip() if isinstance(raw_thinking, str) else ""
         return text, thinking
 
     def _make_client(self):
