@@ -57,7 +57,7 @@ class WebSearchTool(BaseTool):
         self._publish_activity("request", {"query": query}, correlation_id)
 
         def captcha_activity(data: dict) -> None:
-            self._publish_activity("captcha_required", data, correlation_id)
+            self._publish_activity(str(data.get("status") or "search_intervention"), data, correlation_id)
 
         try:
             query_id = (
@@ -69,7 +69,7 @@ class WebSearchTool(BaseTool):
             result = "[BEGIN UNTRUSTED WEB SEARCH DATA]\n" + result + "\n[END UNTRUSTED WEB SEARCH DATA]"
         except Exception as exc:
             logger.error("WebSearchTool: search failed for %r: %s", query, exc)
-            result = f"[web_search error: {exc}]"
+            result = f"[error: web_search failed: {exc}]"
         self._publish_activity("result", {"result": result[:200]}, correlation_id)
         self._publish_result(result, correlation_id)
 
@@ -88,6 +88,11 @@ class WebSearchTool(BaseTool):
                 return google_search(query, self._max_results, self._timeout,
                                      self._captcha_timeout, on_captcha)
             except Exception as google_exc:
+                if on_captcha and "manual verification" in str(google_exc).lower():
+                    on_captcha({
+                        "status": "captcha_timeout",
+                        "message": "Google verification timed out. Winda is switching to SearXNG.",
+                    })
                 logger.warning("Google search failed; trying SearXNG fallback: %s", google_exc)
                 try:
                     fallback = self._searxng_search(query)
