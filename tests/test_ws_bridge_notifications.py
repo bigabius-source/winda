@@ -1,0 +1,49 @@
+"""WebSocket bridge tests for search intervention and compaction notifications."""
+from local.api.ws_bridge import translate
+from local.protocol.envelope import MessageEnvelope
+from local.protocol.subjects import COMPACTION_RESULT, TOOL_ACTIVITY_WEB_SEARCH
+
+
+def _envelope(subject, payload, *, query_id="query-1"):
+    return MessageEnvelope.create(
+        message_type="notification",
+        subject=subject,
+        sender_id="test",
+        payload=payload,
+        correlation_id="tool-call-1",
+        metadata={"query_id": query_id},
+    )
+
+
+def test_google_captcha_intervention_is_forwarded_with_parent_query_id():
+    event = translate(_envelope(
+        TOOL_ACTIVITY_WEB_SEARCH,
+        {
+            "tool": "web_search",
+            "event": "captcha_required",
+            "status": "captcha_required",
+            "message": "Complete CAPTCHA in the browser.",
+        },
+    ))
+    assert event == {
+        "type": "search_intervention",
+        "status": "captcha_required",
+        "message": "Complete CAPTCHA in the browser.",
+        "query_id": "query-1",
+    }
+
+
+def test_compaction_result_is_forwarded_to_frontend():
+    event = translate(_envelope(
+        COMPACTION_RESULT,
+        {
+            "session_id": "session-1",
+            "tokens_before": 1000,
+            "tokens_after": 400,
+            "summary": "Earlier context",
+            "error": "",
+        },
+    ))
+    assert event["type"] == "compaction_result"
+    assert event["session_id"] == "session-1"
+    assert event["tokens_after"] == 400
