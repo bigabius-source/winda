@@ -51,6 +51,7 @@ def write_section(name: str, data: dict[str, Any]) -> None:
         model_map = dict(patch.get("models") or {})
         model_map.setdefault("default", patch["model"])
         patch["models"] = model_map
+        patch.pop("model", None)
     merged = _deep_merge(dict(get_config(name) or {}), patch)
     validate_section(name, merged)
     ConfigManager.save(name, merged)
