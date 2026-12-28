@@ -18,6 +18,7 @@ from __future__ import annotations
 import json
 import logging
 import time
+import threading
 import uuid
 from typing import Any, Optional
 
@@ -70,6 +71,8 @@ class MemoryService:
         name = collection_name or cfg.get("collection", "local_memory")
         self._client = chromadb.PersistentClient(path=path)
         self._collection = self._client.get_or_create_collection(name=name)
+        self._pending_annotations: dict[str, dict[str, Any]] = {}
+        self._annotation_lock = threading.RLock()
         self._migrate_legacy_user_ids()
 
     def _migrate_legacy_user_ids(self) -> None:
@@ -191,12 +194,16 @@ class MemoryService:
             thinking = metadata.get("thinking", "")
             if thinking:
                 meta["thinking"] = str(thinking)[:4000]
-        self._collection.add(
-            ids=[doc_id],
-            documents=[content],
-            embeddings=[embedding],
-            metadatas=[meta],
-        )
+        # Serialize the final insert with early score/sentiment updates. If a
+        # rating arrives while embedding is in progress, it is merged here.
+        with self._annotation_lock:
+            meta.update(self._pending_annotations.pop(doc_id, {}))
+            self._collection.add(
+                ids=[doc_id],
+                documents=[content],
+                embeddings=[embedding],
+                metadatas=[meta],
+            )
         logger.debug("MemoryService: wrote episodic engram %s", doc_id)
         return doc_id
 
@@ -331,19 +338,22 @@ class MemoryService:
             feedback: Prometheus natural language feedback.
             rubric_name: Rubric used (realistic/style/clarity).
         """
-        result = self._collection.get(ids=[query_id])
-        if not result.get("ids"):
-            logger.warning("MemoryService: engram %s not found — skipping score update", query_id)
-            return
-        existing_meta = (result.get("metadatas") or [{}])[0]
-        merged = {**existing_meta, "critic_score": score}
-        if feedback:
-            merged["critic_feedback"] = feedback
-        if rubric_name:
-            merged["critic_rubric"] = rubric_name
-        if rubric_text:
-            merged["critic_rubric_text"] = rubric_text
-        self._collection.update(ids=[query_id], metadatas=[merged])
+        with self._annotation_lock:
+            result = self._collection.get(ids=[query_id])
+            fields: dict[str, Any] = {"critic_score": score}
+            if feedback:
+                fields["critic_feedback"] = feedback
+            if rubric_name:
+                fields["critic_rubric"] = rubric_name
+            if rubric_text:
+                fields["critic_rubric_text"] = rubric_text
+            if not result.get("ids"):
+                self._pending_annotations.setdefault(query_id, {}).update(fields)
+                logger.info("MemoryService: queued early critic score for engram %s", query_id)
+                return
+            existing_meta = (result.get("metadatas") or [{}])[0]
+            merged = {**existing_meta, **fields}
+            self._collection.update(ids=[query_id], metadatas=[merged])
         logger.debug("MemoryService: updated critic_score=%d rubric=%s on engram %s", score, rubric_name, query_id)
 
     def annotate_pairwise(self, query_id_a: str, query_id_b: str, winner: str) -> None:
@@ -464,13 +474,15 @@ class MemoryService:
             to preserve existing metadata fields.
         """
         value = 1 if sentiment == "positive" else -1
-        result = self._collection.get(ids=[query_id])
-        if not result.get("ids"):
-            logger.warning("MemoryService: engram %s not found — skipping sentiment update", query_id)
-            return
-        existing_meta = (result.get("metadatas") or [{}])[0]
-        merged = {**existing_meta, "user_sentiment": value}
-        self._collection.update(ids=[query_id], metadatas=[merged])
+        with self._annotation_lock:
+            result = self._collection.get(ids=[query_id])
+            if not result.get("ids"):
+                self._pending_annotations.setdefault(query_id, {})["user_sentiment"] = value
+                logger.info("MemoryService: queued early user sentiment for engram %s", query_id)
+                return
+            existing_meta = (result.get("metadatas") or [{}])[0]
+            merged = {**existing_meta, "user_sentiment": value}
+            self._collection.update(ids=[query_id], metadatas=[merged])
         logger.debug("MemoryService: updated user_sentiment=%d on engram %s", value, query_id)
 
     # ------------------------------------------------------------------
