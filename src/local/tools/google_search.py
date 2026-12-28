@@ -357,6 +357,26 @@ async def _resolve_google_redirect(url: str, browser_context=None) -> str:
         return url
 
 
+async def _bring_browser_to_front(page, context) -> None:
+    """Restore a minimized Chromium window, then foreground the active search tab."""
+    try:
+        cdp = await context.new_cdp_session(page)
+        window = await cdp.send("Browser.getWindowForTarget")
+        window_id = window.get("windowId")
+        if window_id is not None:
+            await cdp.send("Browser.setWindowBounds", {
+                "windowId": window_id,
+                "bounds": {"windowState": "normal"},
+            })
+        await cdp.detach()
+    except Exception:
+        logger.debug("Could not restore the Chromium OS window through CDP", exc_info=True)
+    try:
+        await page.bring_to_front()
+    except Exception:
+        logger.debug("Could not bring the Google page to the front", exc_info=True)
+
+
 async def _search_google_async(query: str, max_results: int, timeout: float,
                                captcha_timeout: float = 300, on_captcha=None) -> str:
     try:
@@ -386,7 +406,7 @@ async def _search_google_async(query: str, max_results: int, timeout: float,
                             captcha_deadline = time.monotonic() + max(1.0, captcha_timeout)
                         if intervention != current_intervention:
                             current_intervention = intervention
-                            await page.bring_to_front()
+                            await _bring_browser_to_front(page, context)
                             messages = {
                                 "captcha_required": (
                                     "Google needs a CAPTCHA check. Complete it in the visible browser; "
