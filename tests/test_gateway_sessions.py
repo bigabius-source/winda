@@ -71,7 +71,11 @@ def test_get_session_matches_engram_by_query_id_and_restores_sources(monkeypatch
     payload = json.loads(response.body)
     assistant_messages = [m for m in payload["messages"] if m["role"] == "assistant"]
 
-    assert assistant_messages[0]["query_id"] == "query-1"\n    assert assistant_messages[0]["model"] == "gemma4"\n    assert assistant_messages[0]["prompt_tokens"] == 123\n    assert payload["token_count"] == 777\n    assert assistant_messages[0]["critic_score"] == 5
+    assert assistant_messages[0]["query_id"] == "query-1"
+    assert assistant_messages[0]["model"] == "gemma4"
+    assert assistant_messages[0]["prompt_tokens"] == 123
+    assert payload["token_count"] == 777
+    assert assistant_messages[0]["critic_score"] == 5
     assert assistant_messages[0]["thinking"] == "Reasoning"
     assert assistant_messages[0]["sources"] == [{"type": "web", "url": "https://example.com"}]
     assert assistant_messages[1]["critic_score"] is None
