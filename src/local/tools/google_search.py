@@ -8,6 +8,7 @@ waits for the user to complete the challenge.
 from __future__ import annotations
 
 import asyncio
+import atexit
 import json
 import logging
 import os
@@ -15,6 +16,7 @@ import shutil
 import socket
 import subprocess
 import threading
+from concurrent.futures import ThreadPoolExecutor
 import time
 from datetime import date
 from pathlib import Path
@@ -153,7 +155,8 @@ def _browser_endpoint(timeout: float = 12.0) -> str:
 def _is_captcha(url: str, html: str) -> bool:
     lower = html.lower()
     return ("/sorry/" in url or "captcha-form" in lower
-            or "recaptcha" in lower or "unusual traffic" in lower)
+            or ("iframe" in lower and "recaptcha" in lower)
+            or "unusual traffic" in lower)
 
 
 def _parse_results_payload(payload: dict, max_results: int) -> list[dict]:
@@ -303,8 +306,13 @@ def google_search(query: str, max_results: int = 5, timeout: float = 30,
     query = query.strip()
     if not query:
         return "Search query is empty."
+    args = (query, max(1, min(int(max_results), 10)), float(timeout),
+            float(captcha_timeout), on_captcha)
     with _SEARCH_LOCK:
-        return asyncio.run(_search_google_async(
-            query, max(1, min(int(max_results), 10)), float(timeout),
-            float(captcha_timeout), on_captcha,
-        ))
+        try:
+            asyncio.get_running_loop()
+        except RuntimeError:
+            return asyncio.run(_search_google_async(*args))
+        # Preserve the synchronous tool API when called from an async host.
+        with ThreadPoolExecutor(max_workers=1, thread_name_prefix="google-search") as pool:
+            return pool.submit(lambda: asyncio.run(_search_google_async(*args))).result()

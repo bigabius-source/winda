@@ -1,4 +1,4 @@
-""""WebSearchTool — executes web_search tool calls from GeneratorAgent."""
+"""WebSearchTool — executes web_search tool calls from GeneratorAgent."""
 from __future__ import annotations
 
 import logging
