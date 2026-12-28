@@ -209,7 +209,7 @@ The critic skips grading on turns where it cannot assess content (e.g., pure too
 
 **Token tracking:** After each generation, the final Ollama streaming chunk includes `prompt_eval_count` — the exact token count of the prompt sent. GeneratorAgent stores this in ConversationService and includes it in `response.generation`. The UI's token gauge reads it.
 
-**Compaction:** When the user triggers compaction, the gateway publishes `compaction.request`. ModelService summarizes the session history via a separate non-streaming Ollama call, replaces the messages array with `[SUMMARY] + last N verbatim turn pairs`, and publishes `compaction.result`. Compaction is rejected while the generator is busy.
+**Compaction:** Compaction can be triggered manually from the UI or automatically when the prompt-token count reaches the configured fraction of `num_ctx`. The gateway publishes `compaction.request`; ModelService takes a versioned snapshot of the session's model history, summarizes all but the configured tail of complete user turns with a separate non-streaming Ollama call, and replaces the model history with `[SUMMARY]` plus the untouched tail messages. Tool-call messages and their results stay together within complete turns. The replacement is applied only if the history has not changed since the snapshot; otherwise the stale compaction is discarded. Compaction waits for the session-operation lock rather than being rejected while generation is active. The full transcript shown in the UI is preserved separately from the compacted history sent to the model.
 
 ---
 
