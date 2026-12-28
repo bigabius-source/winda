@@ -277,7 +277,7 @@ class TestHandleRequest:
             "timeout": 0,
             "manual_captcha_timeout": "bad",
             "google_searches_per_query": "bad",
-        }), patch("local.tools.base_tool.make_participant_bus"):
+        }), patch("local.tools.base_tool.make_participant_bus", return_value=(MagicMock(), MagicMock())):
             tool = WebSearchTool()
         assert tool._max_results == 5
         assert tool._timeout == 30.0
