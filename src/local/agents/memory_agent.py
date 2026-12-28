@@ -18,8 +18,8 @@ from local.agents.memory_agent_states import MemoryAgentState
 from local.agents.memory_agent_transitions import MemoryAgentStateMachine
 from local.config_loader import get_config
 from local.protocol.envelope import MessageEnvelope
-from local.protocol.messages import CritiqueResult, MemoryContext, QueryReceived, ResponseGeneration, UserContext
-from local.protocol.subjects import CRITIQUE, MEMORY_CONTEXT, QUERY_RECEIVED, RESPONSE_GENERATION, USER_CONTEXT_REQUEST
+from local.protocol.messages import CritiqueResult, MemoryContext, QueryReceived, ResponseGeneration
+from local.protocol.subjects import CRITIQUE, MEMORY_CONTEXT, QUERY_RECEIVED, RESPONSE_GENERATION
 from local.services.memory_service import MemoryService
 from local.services.ollama_backend import OllamaBackend
 from local.transport.bus_config import make_participant_bus
@@ -74,28 +74,16 @@ class MemoryAgent(BaseAgent):
         }
         self._memory = memory_service or MemoryService()
         self._llm = llm or OllamaBackend(model=model, agent_name=self.id)
-        self._pub, self._sub = make_participant_bus([QUERY_RECEIVED, RESPONSE_GENERATION, CRITIQUE, USER_CONTEXT_REQUEST])
+        self._pub, self._sub = make_participant_bus([QUERY_RECEIVED, RESPONSE_GENERATION, CRITIQUE])
         self._sm = MemoryAgentStateMachine()
 
     def _dispatch(self, envelope: MessageEnvelope) -> None:
         if envelope.subject == QUERY_RECEIVED:
             self._handle_query_received(envelope)
-        elif envelope.subject == USER_CONTEXT_REQUEST:
-            self._handle_user_context_request(envelope)
         elif envelope.subject == RESPONSE_GENERATION:
             self._handle_generation(envelope)
         elif envelope.subject == CRITIQUE:
             self._handle_critique(envelope)
-
-    def _handle_user_context_request(self, envelope: MessageEnvelope) -> None:
-        """Respond to GeneratorAgent startup bootstrap with all pinned facts."""
-        facts = self._memory.list_pinned()
-        self._pub.publish(
-            UserContext(facts=facts),
-            sender_id=self.id,
-            correlation_id=envelope.correlation_id,
-        )
-        logger.info("MemoryAgent: sent user.context with %d pinned facts", len(facts))
 
     def _handle_query_received(self, envelope: MessageEnvelope) -> None:
         """Relay: search episodic memory and publish memory.context before generation.
