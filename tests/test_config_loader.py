@@ -117,3 +117,21 @@ def test_config_save_uses_atomic_replace_and_leaves_no_temp_file(tmp_path, monke
     saved = config_dir / "atomic_test.yaml"
     assert yaml.safe_load(saved.read_text(encoding="utf-8")) == config
     assert list(config_dir.glob(".atomic_test.*.tmp")) == []
+
+
+
+def test_legacy_generator_model_migrates_into_default_model_role(tmp_path, monkeypatch):
+    user = _write_yaml(tmp_path / "generator-user.yaml", {"model": "legacy-model"})
+    defaults = _write_yaml(tmp_path / "generator-defaults.yaml", {
+        "models": {"default": "packaged-default", "quality": "quality-model"},
+    })
+    monkeypatch.setattr(
+        "local.config_loader._config_search_paths",
+        lambda _name: [user, tmp_path / "missing.yaml", defaults],
+    )
+    ConfigManager.invalidate("generator")
+
+    config = ConfigManager.load("generator")
+
+    assert config["models"]["default"] == "legacy-model"
+    assert config["models"]["quality"] == "quality-model"
