@@ -50,7 +50,11 @@ def _validate_url(url: str) -> _ValidatedURL:
         if parsed.port not in (None, 80, 443):
             raise ValueError("Only standard HTTP/HTTPS ports are allowed.")
 
-        host = parsed.hostname.rstrip(".").lower()
+        host = parsed.hostname.lower()
+        if host.endswith("."):
+            host = host[:-1]
+        if not host or host.endswith("."):
+            raise ValueError("Hostname must contain at most one trailing root dot.")
         host = host.encode("idna").decode("ascii")
         if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
             raise ValueError("Local and internal network addresses are not allowed.")
@@ -87,7 +91,10 @@ class _PinnedNetworkBackend:
         self._pinned = {host.lower(): addresses for host, addresses in pinned.items()}
 
     def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
-        addresses = self._pinned.get(str(host).lower())
+        normalized_host = str(host).lower()
+        if normalized_host.endswith("."):
+            normalized_host = normalized_host[:-1]
+        addresses = self._pinned.get(normalized_host)
         if not addresses:
             raise OSError(f"No validated address was pinned for hostname {host!r}.")
         last_error = None
