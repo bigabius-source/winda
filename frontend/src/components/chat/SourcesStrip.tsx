@@ -31,6 +31,14 @@ export function SourcesStrip({ sources }: Props) {
                   {prefix} memory: {queryStr}{scoreStr}
                 </div>
               );
+            } else if (s.type === "web") {
+              return (
+                <div key={i} className="text-gray-500" title={s.snippet}>
+                  {prefix} <a href={s.url} target="_blank" rel="noopener noreferrer" className="hover:text-gray-300 underline">
+                    {s.title || s.url}
+                  </a>
+                </div>
+              );
             } else {
               const pageStr = s.page != null ? ` p.${s.page}` : "";
               const chunkStr = s.chunk_index != null ? ` chunk ${s.chunk_index}` : "";
