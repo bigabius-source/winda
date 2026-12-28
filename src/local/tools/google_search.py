@@ -466,11 +466,27 @@ async def _search_google_async(query: str, max_results: int, timeout: float,
                         seen.add(a.href);
                         const card = h3.closest('.MjjYud') || h3.closest('.N54PNb')
                             || h3.parentElement?.parentElement?.parentElement;
+                        const title = h3.innerText.trim();
                         const snippetNode = card?.querySelector(
-                            '.VwiC3b,[data-sncf],.IsZvec,.aCOpRe'
+                            '.VwiC3b,[data-sncf],.IsZvec,.aCOpRe,[data-content-feature="1"]'
                         );
-                        out.push({title: h3.innerText.trim(), url: a.href,
-                                  snippet: snippetNode ? snippetNode.innerText.trim() : ''});
+                        let snippet = snippetNode?.innerText?.trim() || '';
+                        if (!snippet && card) {
+                            const cardLines = (card.innerText || '')
+                                .split(/\\n+/).map(line => line.trim()).filter(Boolean);
+                            const titleIndex = cardLines.indexOf(title);
+                            const candidates = titleIndex >= 0
+                                ? cardLines.slice(titleIndex + 1) : cardLines;
+                            snippet = candidates
+                                .filter(line => line !== title
+                                    && !line.includes(u.hostname)
+                                    && !/^https?:\\/\\//i.test(line))
+                                .join(' ').slice(0, 500);
+                        }
+                        if (!snippet) {
+                            snippet = card?.querySelector('[aria-label]')?.getAttribute('aria-label') || '';
+                        }
+                        out.push({title, url: a.href, snippet});
                     }
                     return out;
                 }""", max_results)
