@@ -88,7 +88,7 @@ class ModelService(BaseService):
         session_id = envelope.payload.get("session_id") or ""
         corr_id = envelope.correlation_id or str(uuid.uuid4())
         try:
-            self._compact_impl(envelope)
+            with self._conv.session_operation(session_id):\n                self._compact_impl(envelope)
         except Exception as exc:
             logger.exception("ModelService: compaction failed for session %s", session_id[:8])
             self._pub.publish(
