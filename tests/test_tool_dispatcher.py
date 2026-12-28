@@ -126,9 +126,10 @@ def test_execute_propagates_session_id_in_metadata(monkeypatch):
     dispatcher._tool_timeout = 30
     dispatcher._pub = publisher
     dispatcher._result_sub = FakeSubscriber([])
+    original_publish = publisher.publish
 
     def publish(message, **kwargs):
-        publisher.publish(message, **kwargs)
+        original_publish(message, **kwargs)
         dispatcher._result_sub.messages.append(
             _result(kwargs["correlation_id"], "ok")
         )
