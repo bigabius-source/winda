@@ -66,3 +66,44 @@ describe("chatStreamReducer", () => {
   });
 
 });
+
+
+describe("search and compaction notifications", () => {
+  it("shows the manual Google verification instruction", () => {
+    const next = chatStreamReducer(initialChatStreamState, {
+      type: "search_intervention",
+      status: "captcha_required",
+      message: "Complete CAPTCHA in the visible browser.",
+      query_id: "query-1",
+    });
+    expect(next.toast).toBe("Complete CAPTCHA in the visible browser.");
+  });
+
+  it("updates token count and reports a successful compaction", () => {
+    const next = chatStreamReducer(initialChatStreamState, {
+      type: "compaction_result",
+      session_id: "session-1",
+      tokens_before: 1000,
+      tokens_after: 400,
+      summary: "Earlier context",
+      error: "",
+    });
+    expect(next.tokenCount).toBe(400);
+    expect(next.toast).toContain("1,000");
+    expect(next.toast).toContain("400");
+  });
+
+  it("does not change token count on compaction failure", () => {
+    const previous = { ...initialChatStreamState, tokenCount: 900 };
+    const next = chatStreamReducer(previous, {
+      type: "compaction_result",
+      session_id: "session-1",
+      tokens_before: 1000,
+      tokens_after: 0,
+      summary: "",
+      error: "history changed",
+    });
+    expect(next.tokenCount).toBe(900);
+    expect(next.toast).toContain("history changed");
+  });
+});
