@@ -19,7 +19,7 @@ class MessageEnvelope:
     recipient_id: Optional[str] = None
     metadata: dict = field(default_factory=dict)
     timestamp_utc: str = field(
-        default_factory=lambda: datetime.datetime.utcnow().isoformat()
+        default_factory=lambda: datetime.datetime.now(datetime.timezone.utc).isoformat()
     )
 
     @staticmethod
