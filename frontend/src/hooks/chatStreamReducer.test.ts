@@ -38,7 +38,7 @@ describe("chatStreamReducer", () => {
   });
 
   it("attaches tool sources to the final message without duplicating them", () => {
-    const source = { type: "web" as const, snippet: "Example", source_file: "example.com" };
+    const source = { type: "library" as const, snippet: "Example", source_file: "example.pdf" };
     let state = initialChatStreamState;
     state = chatStreamReducer(state, {
       type: "query_sent",
