@@ -8,14 +8,16 @@ interface Props {
 
 export function TokenGauge({ tokenCount, sessionId }: Props) {
   const [compacting, setCompacting] = useState(false);
-  const [compacted, setCompacted] = useState(false);
+  const [status, setStatus] = useState<"idle" | "requested" | "failed">("idle");
 
   async function compact() {
     setCompacting(true);
-    setCompacted(false);
+    setStatus("idle");
     try {
       await compactSession(sessionId);
-      setCompacted(true);
+      setStatus("requested");
+    } catch {
+      setStatus("failed");
     } finally {
       setCompacting(false);
     }
@@ -31,7 +33,7 @@ export function TokenGauge({ tokenCount, sessionId }: Props) {
         className="text-gray-600 hover:text-accent disabled:opacity-40 transition-colors"
         title="Summarise context to free space"
       >
-        {compacting ? "⟳" : compacted ? "✓ compacted" : "compact"}
+        {compacting ? "⟳" : status === "requested" ? "✓ requested" : status === "failed" ? "failed" : "compact"}
       </button>
     </div>
   );
