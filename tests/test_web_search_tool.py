@@ -135,6 +135,18 @@ class TestSearXNGProvider:
             with pytest.raises(RuntimeError, match="duckduckgo: CAPTCHA"):
                 tool._searxng_search("query")
 
+    def test_extracts_structured_sources_from_google_and_searxng_result_format(self):
+        result = (
+            "[Search fallback]\\n"
+            "1. First page\\n   URL: https://example.com/one\\n   First snippet\\n\\n"
+            "2. Second page\\n   URL: https://example.org/two\\n   Second snippet"
+        )
+        sources = WebSearchTool._extract_sources(result)
+        assert sources == [
+            {"type": "web", "title": "First page", "url": "https://example.com/one", "snippet": "First snippet"},
+            {"type": "web", "title": "Second page", "url": "https://example.org/two", "snippet": "Second snippet"},
+        ]
+
     def test_includes_date_prefix(self):
         tool = _make_tool(provider="searxng")
         from datetime import date
