@@ -442,7 +442,8 @@ class GeneratorAgent(BaseAgent):
             remaining = None if deadline is None else deadline - time.monotonic()
             if remaining is not None and remaining <= 0:
                 raise TimeoutError("Request deadline exceeded before Ollama generation.")
-            ollama_client = self._get_ollama_client(timeout=remaining)
+            ollama_timeout = None if remaining is None else min(remaining, self._ollama_timeout)
+            ollama_client = self._get_ollama_client(timeout=ollama_timeout)
             iter_content = ""
             iter_thinking = ""
             iter_tool_calls = None
@@ -485,6 +486,8 @@ class GeneratorAgent(BaseAgent):
 
                 chunks = chain((first_chunk,), stream) if first_chunk is not None else stream
                 for chunk in chunks:
+                    if deadline is not None and time.monotonic() >= deadline:
+                        raise TimeoutError("Request deadline exceeded during Ollama streaming.")
                     last_chunk = chunk
                     if chunk.message.thinking:
                         iter_thinking += chunk.message.thinking
