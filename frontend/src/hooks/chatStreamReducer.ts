@@ -197,8 +197,13 @@ export function chatStreamReducer(
       };
     }
 
-    case "search_intervention":
-      return { ...state, toast: action.message || action.status };
+    case "search_intervention": {
+      const waiting = [
+        "captcha_required", "google_sign_in_required", "google_consent_required",
+      ].includes(action.status);
+      const message = action.message || action.status;
+      return { ...state, toast: waiting ? `⟳ ${message}` : message };
+    }
 
     case "compaction_result":
       return {
