@@ -100,7 +100,7 @@ class WebSearchTool(BaseTool):
                     raise RuntimeError(
                         f"Google search failed ({google_exc}); SearXNG fallback also failed ({fallback_exc})"
                     ) from fallback_exc
-                return "[Search fallback: Google unavailable; results from SearXNG]\\n" + fallback
+                return f"[Search fallback: Google failed ({google_exc}); results from SearXNG]\n" + fallback
         if self._provider == "searxng":
             return self._searxng_search(query)
         raise ValueError(f"Unknown search provider: {self._provider!r}")
