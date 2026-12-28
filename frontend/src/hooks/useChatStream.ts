@@ -42,11 +42,15 @@ export function useChatStream(
   const [state, dispatch] = useReducer(chatStreamReducer, initialChatStreamState);
   const onResponseRef = useRef(onResponse);
   onResponseRef.current = onResponse;
+  // Update synchronously during render so an old socket callback cannot pass
+  // its former session ID in the gap before the effect cleanup runs.
+  const sessionIdRef = useRef(sessionId);
+  sessionIdRef.current = sessionId;
 
   useEffect(() => {
     return onMessage((raw) => {
       if (!isGatewayEvent(raw)) return;
-      if ("session_id" in raw && typeof raw.session_id === "string" && raw.session_id && raw.session_id !== sessionId) return;
+      if ("session_id" in raw && typeof raw.session_id === "string" && raw.session_id && raw.session_id !== sessionIdRef.current) return;
       dispatch(raw);
       if (raw.type === "response") onResponseRef.current?.();
     });

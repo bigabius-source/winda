@@ -5,7 +5,10 @@ const mocks = vi.hoisted(() => ({
   onMessage: vi.fn(),
   dispatch: vi.fn(),
   sendJson: vi.fn(),
-  handler: null as null | ((data: unknown) => void),
+  handlers: [] as Array<(data: unknown) => void>,
+  refs: [] as Array<{ current: unknown }>,
+  refIndex: 0,
+  uuidCalls: 0,
 }));
 
 vi.mock("react", () => ({
@@ -15,7 +18,13 @@ vi.mock("react", () => ({
     (effect as () => (() => void) | void)();
   },
   useReducer: (_reducer: unknown, initialState: unknown) => [initialState, mocks.dispatch],
-  useRef: (current: unknown) => ({ current }),
+  useRef: (current: unknown) => {
+    const index = mocks.refIndex++;
+    const ref = mocks.refs[index] ?? { current };
+    ref.current = current;
+    mocks.refs[index] = ref;
+    return ref;
+  },
 }));
 
 vi.mock("./useWebSocket", () => ({
@@ -26,7 +35,10 @@ vi.mock("./useWebSocket", () => ({
 }));
 
 vi.mock("../utils/uuid", () => ({
-  randomUUID: () => "generated-id",
+  randomUUID: () => {
+    mocks.uuidCalls += 1;
+    return `generated-${mocks.uuidCalls}`;
+  },
 }));
 
 import { useChatStream } from "./useChatStream";
@@ -37,9 +49,12 @@ describe("useChatStream", () => {
     mocks.onMessage.mockReset();
     mocks.dispatch.mockReset();
     mocks.sendJson.mockReset();
-    mocks.handler = null;
+    mocks.handlers = [];
+    mocks.refs = [];
+    mocks.refIndex = 0;
+    mocks.uuidCalls = 0;
     mocks.onMessage.mockImplementation((handler: (data: unknown) => void) => {
-      mocks.handler = handler;
+      mocks.handlers.push(handler);
       return vi.fn();
     });
   });
@@ -49,9 +64,14 @@ describe("useChatStream", () => {
     expect(mocks.effectDependencies).toContain("session-new");
   });
 
-  it("ignores events tagged with a different session ID", () => {
+  it("rejects an old socket event immediately after the active session changes", () => {
+    useChatStream("session-old");
+    const oldSocketHandler = mocks.handlers[0];
+
     useChatStream("session-new");
-    mocks.handler?.({
+    const currentSocketHandler = mocks.handlers[1];
+
+    oldSocketHandler({
       type: "response",
       session_id: "session-old",
       query_id: "query-old",
@@ -71,7 +91,7 @@ describe("useChatStream", () => {
       tool_calls: [],
       prompt_tokens: 0,
     };
-    mocks.handler?.(event);
+    currentSocketHandler(event);
     expect(mocks.dispatch).toHaveBeenCalledWith(event);
   });
 
@@ -80,10 +100,11 @@ describe("useChatStream", () => {
     stream.sendQuery("hello");
 
     const payload = mocks.sendJson.mock.calls[0][0] as Record<string, unknown>;
-    expect(payload).toEqual({ query: "hello", query_id: "generated-id" });
+    expect(payload).toEqual({ query: "hello", query_id: "generated-1" });
     expect(mocks.dispatch).toHaveBeenCalledWith(expect.objectContaining({
       type: "query_sent",
-      query_id: "generated-id",
+      query_id: "generated-1",
+      message: expect.objectContaining({ id: "generated-2" }),
     }));
   });
 });
