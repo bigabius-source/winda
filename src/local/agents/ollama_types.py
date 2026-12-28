@@ -9,8 +9,8 @@ Ollama-specific role/key strings out of the generator.
 """
 from __future__ import annotations
 
-from dataclasses import dataclass
 import json
+from dataclasses import dataclass
 
 
 @dataclass
