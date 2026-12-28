@@ -180,11 +180,11 @@ class BaseTool(Participant):
                 self._announce_schema()
             elif envelope.subject == self._request_subject:
                 cid = envelope.correlation_id or ""
-                self._do_transition("REQUEST", correlation_id=cid)
                 self._active_query_id = (
                     envelope.payload.get("query_id")
                     or envelope.metadata.get("query_id", "")
                 )
+                self._do_transition("REQUEST", correlation_id=cid)
                 try:
                     self._handle_request(envelope)
                     self._do_transition("RESULT", correlation_id=cid)
