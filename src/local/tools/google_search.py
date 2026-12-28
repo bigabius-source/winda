@@ -9,11 +9,11 @@ from __future__ import annotations
 
 import asyncio
 import atexit
-import logging
 import json
+import logging
 import os
-import signal
 import shutil
+import signal
 import socket
 import subprocess
 import threading
