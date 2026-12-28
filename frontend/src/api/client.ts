@@ -19,11 +19,15 @@ export interface RawSessionMessage {
   tool_calls?: Array<{ tool: string; args: Record<string, unknown>; result: string }> | null;
   query_id?: string;
   engram_id?: string | null;
+  model?: string | null;
+  prompt_tokens?: number | null;
+  sources?: import("../types/events").RetrievalSource[] | null;
 }
 
 export interface SessionDetail {
   messages: RawSessionMessage[];
   context_log?: Record<string, unknown>;
+  token_count?: number;
 }
 
 export async function getModels(): Promise<string[]> {
