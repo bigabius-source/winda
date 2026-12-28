@@ -297,6 +297,7 @@ class ToolCall(BusMessage):
     tool:           str
     args:           dict
     correlation_id: str = ""
+    query_id:       str = ""
 
     @property  # type: ignore[override]
     def subject(self) -> str:  # type: ignore[override]
@@ -308,7 +309,7 @@ class ToolCall(BusMessage):
             message_type=self.message_type,
             subject=self.subject,
             sender_id=sender_id,
-            payload={"tool": self.tool, "args": self.args},
+            payload={"tool": self.tool, "args": self.args, "query_id": self.query_id},
             correlation_id=cid,
         )
 
@@ -319,6 +320,7 @@ class ToolCall(BusMessage):
             tool=p.get("tool", ""),
             args=p.get("args") or {},
             correlation_id=envelope.correlation_id or "",
+            query_id=p.get("query_id") or envelope.metadata.get("query_id", ""),
         )
 
 
