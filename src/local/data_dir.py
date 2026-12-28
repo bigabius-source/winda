@@ -27,23 +27,26 @@ def get_defaults_dir() -> Path:
 
 
 def resolve_chroma_path(configured_path: str | os.PathLike) -> Path:
-    """Resolve Chroma storage while preserving discoverable legacy locations.
+    """Resolve Chroma storage without mistaking an empty folder for a database.
 
-    Relative paths historically resolved against CWD. Prefer an existing
-    database in CWD or the repository root before using the stable data dir.
-    This keeps old development databases visible when the app is launched
-    through a shortcut or from a different working directory.
+    Prefer an already-established database in the stable user data directory.
+    If none exists, discover legacy databases in the repository root and then
+    the current working directory. New installations use the user data dir.
     """
     candidate = Path(configured_path).expanduser()
     if candidate.is_absolute():
         return candidate
 
-    legacy_candidates = (
-        (Path.cwd() / candidate).resolve(),
-        (Path(__file__).resolve().parents[2] / candidate).resolve(),
-    )
-    for legacy_path in legacy_candidates:
-        if legacy_path.exists():
-            return legacy_path
+    data_path = (get_data_dir() / candidate).resolve()
+    if (data_path / "chroma.sqlite3").is_file():
+        return data_path
 
-    return (get_data_dir() / candidate).resolve()
+    repo_path = (Path(__file__).resolve().parents[2] / candidate).resolve()
+    if (repo_path / "chroma.sqlite3").is_file():
+        return repo_path
+
+    cwd_path = (Path.cwd() / candidate).resolve()
+    if (cwd_path / "chroma.sqlite3").is_file():
+        return cwd_path
+
+    return data_path
