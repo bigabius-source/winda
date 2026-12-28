@@ -468,7 +468,12 @@ class GeneratorAgent(BaseAgent):
                 raise
 
             if last_chunk is not None:
-                prompt_tokens = getattr(last_chunk, "prompt_eval_count", 0) or 0
+                raw_prompt_tokens = getattr(last_chunk, "prompt_eval_count", 0)
+                prompt_tokens = (
+                    raw_prompt_tokens
+                    if isinstance(raw_prompt_tokens, int) and raw_prompt_tokens >= 0
+                    else 0
+                )
 
             raw_msg = make_assistant_msg(iter_content, iter_thinking or None, iter_tool_calls)
             messages.append(raw_msg)
