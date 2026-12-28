@@ -102,7 +102,6 @@ export function useWebSocket(url: string): UseWebSocketResult {
         clearTimeout(reconnectTimerRef.current);
         reconnectTimerRef.current = null;
       }
-      setReadyState("closed");
     };
   }, [url]);
 
