@@ -270,6 +270,20 @@ class TestHandleRequest:
         result_env = tool._pub.publish.call_args[0][0]
         assert result_env.result.startswith("[error: web_search failed:")
 
+    def test_invalid_numeric_config_uses_safe_defaults(self):
+        with patch("local.tools.web_search_tool.get_config", return_value={
+            "provider": "noapi_google",
+            "max_results": "bad",
+            "timeout": 0,
+            "manual_captcha_timeout": "bad",
+            "google_searches_per_query": "bad",
+        }), patch("local.tools.base_tool.make_participant_bus"):
+            tool = WebSearchTool()
+        assert tool._max_results == 5
+        assert tool._timeout == 30.0
+        assert tool._captcha_timeout == 300.0
+        assert tool._google_searches_per_query == 1
+
     def test_empty_query_is_reported_as_an_error_result(self):
         tool = _make_tool(provider="mock")
         with patch("local.tools.web_search_tool.get_config", return_value={
