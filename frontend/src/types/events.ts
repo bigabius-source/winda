@@ -183,6 +183,7 @@ export interface ChatMessage {
   persona_role?: string;
   context_biscuit?: ContextBiscuit;
   engram_id?: string;
+  query_id?: string;
 }
 
 // An in-progress assistant turn while streaming.
