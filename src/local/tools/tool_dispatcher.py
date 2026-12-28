@@ -46,6 +46,7 @@ class ToolDispatcher(Participant):
         correlation_id: str,
         schemas: list,
         user_id: str = "default",
+        timeout: float | None = None,
     ) -> tuple[str, bool]:
         """Dispatch a tool call and block for the result.
 
@@ -76,7 +77,8 @@ class ToolDispatcher(Participant):
             user_id=user_id,
             metadata={"query_id": correlation_id},
         )
-        deadline = time.monotonic() + self._tool_timeout
+        effective_timeout = self._tool_timeout if timeout is None else max(0.1, float(timeout))
+        deadline = time.monotonic() + effective_timeout
         while time.monotonic() < deadline:
             remaining_ms = max(1, int((deadline - time.monotonic()) * 1000))
             msg = self._result_sub.receive_with_timeout(remaining_ms)
@@ -88,8 +90,8 @@ class ToolDispatcher(Participant):
             # Unrelated and late results are discarded. They cannot safely be
             # replayed because every invocation has its own unique ID.
 
-        logger.warning("ToolDispatcher: tool %r timed out after %ss", name, self._tool_timeout)
-        return f"[error: tool {name!r} timed out after {self._tool_timeout}s without a result]", True
+        logger.warning("ToolDispatcher: tool %r timed out after %ss", name, effective_timeout)
+        return f"[error: tool {name!r} timed out after {effective_timeout}s without a result]", True
 
     def _normalize(self, name: str, schemas: list) -> str:
         """Map hallucinated or variant tool names to registered schema names."""
