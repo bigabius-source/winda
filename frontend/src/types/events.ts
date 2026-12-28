@@ -111,6 +111,7 @@ export interface SearchInterventionEvent {
   status: string;
   message: string;
   query_id: string;
+  session_id: string;
 }
 
 export interface CompactionResultEvent {
