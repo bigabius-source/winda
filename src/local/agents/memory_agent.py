@@ -10,7 +10,9 @@ from __future__ import annotations
 
 import json
 import logging
+import queue
 import re
+import threading
 
 from local.agents.base_agent import BaseAgent
 from local.agents.memory_agent_actions import MemoryAgentAction
@@ -76,14 +78,38 @@ class MemoryAgent(BaseAgent):
         self._llm = llm or OllamaBackend(model=model, agent_name=self.id)
         self._pub, self._sub = make_participant_bus([QUERY_RECEIVED, RESPONSE_GENERATION, CRITIQUE])
         self._sm = MemoryAgentStateMachine()
+        self._background_queue: queue.Queue[MessageEnvelope] = queue.Queue()
+
+    def run(self) -> None:
+        """Keep query retrieval responsive while background memory work runs."""
+        worker = threading.Thread(
+            target=self._process_background_events,
+            name=f"{self.id}-background",
+            daemon=True,
+        )
+        worker.start()
+        super().run()
+
+    def _process_background_events(self) -> None:
+        while True:
+            envelope = self._background_queue.get()
+            try:
+                if envelope.subject == RESPONSE_GENERATION:
+                    self._handle_generation(envelope)
+                elif envelope.subject == CRITIQUE:
+                    self._handle_critique(envelope)
+            except Exception as exc:
+                logger.error("MemoryAgent: background event failed: %s", exc, exc_info=True)
+            finally:
+                self._background_queue.task_done()
 
     def _dispatch(self, envelope: MessageEnvelope) -> None:
         if envelope.subject == QUERY_RECEIVED:
             self._handle_query_received(envelope)
-        elif envelope.subject == RESPONSE_GENERATION:
-            self._handle_generation(envelope)
-        elif envelope.subject == CRITIQUE:
-            self._handle_critique(envelope)
+        elif envelope.subject in (RESPONSE_GENERATION, CRITIQUE):
+            # Classification, summarization, deduplication and scoring may call
+            # Ollama several times. Never run them on the query-retrieval loop.
+            self._background_queue.put(envelope)
 
     def _handle_query_received(self, envelope: MessageEnvelope) -> None:
         """Relay: search episodic memory and publish memory.context before generation.
@@ -151,7 +177,6 @@ class MemoryAgent(BaseAgent):
         query, answer, query_id, session_id = msg.query, msg.answer, msg.query_id, msg.session_id
         thinking = msg.thinking or ""
 
-        self._do_transition(MemoryAgentAction.START_INGEST)
         try:
             classification = self._classify(query, answer)
             if session_id:
@@ -185,8 +210,6 @@ class MemoryAgent(BaseAgent):
             )
         except Exception as exc:
             logger.error("MemoryAgent: ingest failed: %s", exc)
-        finally:
-            self._do_transition(MemoryAgentAction.COMPLETE)
 
     def _handle_critique(self, envelope) -> None:
         msg = CritiqueResult.from_envelope(envelope)
@@ -197,14 +220,11 @@ class MemoryAgent(BaseAgent):
         if not query_id or score is None:
             return
 
-        self._do_transition(MemoryAgentAction.UPDATE_SCORE)
         try:
             self._memory.update_engram_score(query_id, score, feedback, rubric_name=msg.rubric_name, rubric_text=msg.rubric_text)
             logger.info("MemoryAgent: scored engram %s → %d (%s)", query_id, score, msg.rubric_name or "realistic")
         except Exception as exc:
             logger.error("MemoryAgent: update_engram_score failed: %s", exc)
-        finally:
-            self._do_transition(MemoryAgentAction.COMPLETE)
 
     def _summarize(self, query: str, answer: str) -> str | None:
         """Produce a compact prose summary of the Q+A exchange for storage.
