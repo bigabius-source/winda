@@ -26,13 +26,13 @@ def _make_tool(provider="mock") -> WebSearchTool:
     return tool
 
 
-def _make_request_envelope(query: str, correlation_id: str = "test-corr-123"):
+def _make_request_envelope(query: str, correlation_id: str = "test-corr-123", query_id: str = ""):
     from local.protocol.envelope import MessageEnvelope
     return MessageEnvelope.create(
         message_type="tool_request",
         subject="tool.call.web_search",
         sender_id="generator",
-        payload={"args": {"query": query}, "tool": "web_search"},
+        payload={"args": {"query": query}, "tool": "web_search", "query_id": query_id},
         correlation_id=correlation_id,
         metadata={},
     )
@@ -123,6 +123,18 @@ class TestSearXNGProvider:
             result = tool._searxng_search("obscure query")
         assert "No results" in result
 
+    def test_unresponsive_engines_are_reported_as_errors_not_no_results(self):
+        tool = _make_tool(provider="searxng")
+        response = MagicMock()
+        response.json.return_value = {
+            "results": [],
+            "unresponsive_engines": [["duckduckgo", "CAPTCHA"], ["brave", "timeout"]],
+        }
+        response.raise_for_status.return_value = None
+        with patch("httpx.get", return_value=response):
+            with pytest.raises(RuntimeError, match="duckduckgo: CAPTCHA"):
+                tool._searxng_search("query")
+
     def test_includes_date_prefix(self):
         tool = _make_tool(provider="searxng")
         from datetime import date
@@ -138,6 +150,35 @@ class TestSearXNGProvider:
 # ---------------------------------------------------------------------------
 
 class TestHandleRequest:
+    def test_query_id_is_forwarded_to_search_from_tool_envelope(self):
+        tool = _make_tool(provider="noapi_google")
+        envelope = _make_request_envelope("query", correlation_id="tool-call-id", query_id="parent-query-id")
+        tool._active_query_id = "parent-query-id"
+        with patch("local.tools.web_search_tool.get_config", return_value={
+            "provider": "noapi_google", "searxng_url": "http://localhost:8080",
+            "max_results": 3, "timeout": 5,
+        }), patch.object(tool, "_search", return_value="results") as search:
+            tool._handle_request(envelope)
+        assert search.call_args.kwargs["query_id"] == "parent-query-id"
+
+    def test_google_budget_applies_through_handle_request(self):
+        tool = _make_tool(provider="noapi_google")
+        config = {
+            "provider": "noapi_google", "searxng_url": "http://localhost:8080",
+            "max_results": 3, "timeout": 5, "google_searches_per_query": 1,
+        }
+        with patch("local.tools.web_search_tool.get_config", return_value=config), patch(
+            "local.tools.google_search.google_search", return_value="Google result"
+        ) as google, patch.object(tool, "_searxng_search", return_value="SearXNG result") as searxng:
+            for n in range(2):
+                envelope = _make_request_envelope(
+                    f"query {n}", correlation_id=f"tool-call-{n}", query_id="same-user-turn"
+                )
+                tool._active_query_id = "same-user-turn"
+                tool._handle_request(envelope)
+        google.assert_called_once()
+        searxng.assert_called_once_with("query 1")
+
     def test_settings_are_refreshed_before_request(self):
         tool = _make_tool(provider="mock")
         updated = {
