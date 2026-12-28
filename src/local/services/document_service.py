@@ -65,7 +65,7 @@ class DocumentService:
     ) -> None:
         """Initialize the document store.
 
-        All parameters fall back to ``config/documents.yaml`` when ``None``:
+        All parameters fall back to ``config/librarian.yaml`` when ``None``:
         ``embed_model``, ``chunk_size`` (default 1500), ``chunk_overlap``
         (default 200), ``n_results`` (default 5), ``chroma_path``,
         ``collection`` (default ``"collective.documents"``).
@@ -94,7 +94,7 @@ class DocumentService:
 
     @staticmethod
     def get_collections_config() -> list[dict]:
-        """Return the collections list from documents.yaml, or []."""
+        """Return the collections list from librarian.yaml, or []."""
         cfg = get_config(_CONFIG) or {}
         return cfg.get("collections") or []
 
@@ -110,7 +110,7 @@ class DocumentService:
 
         Args:
             path: Absolute path to the file.
-            collection: Logical collection name (must exist in documents.yaml).
+            collection: Logical collection name (must exist in librarian.yaml).
             on_progress: Optional callable ``(current: int, total: int)``
                 called after each page (PDF) or chunk (text) is embedded.
 
@@ -279,7 +279,7 @@ class DocumentService:
     # ------------------------------------------------------------------
 
     def list_collections(self) -> list[dict]:
-        """Return collection definitions from documents.yaml with chunk counts from Chroma.
+        """Return collection definitions from librarian.yaml with chunk counts from Chroma.
 
         Each item: {name, display_name, description, chunk_count, source_count}
         """
@@ -299,7 +299,7 @@ class DocumentService:
         return result
 
     def create_collection(self, name: str, description: str, display_name: str = "") -> None:
-        """Append a new collection entry to documents.yaml.
+        """Append a new collection entry to librarian.yaml.
 
         Args:
             name: Machine-readable collection name (used as Chroma metadata value).
