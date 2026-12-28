@@ -289,6 +289,8 @@ class TestHandleQuery:
         with patch.object(agent._ollama_client, "chat", side_effect=[tool_resp, final_resp]):
             with patch.object(agent._tool_dispatcher, "execute", return_value=("result: Jane Austen born 1775", False)):
                 agent._handle_query(self._make_query_envelope("When was Jane Austen born?", session_id="s-tool"))
+        assert agent._tool_dispatcher.execute.call_args.args[2] == "qid-1"
+        assert agent._tool_dispatcher.execute.call_args.kwargs["timeout"] >= 360
         history = agent._conv.get_history("s-tool")
         roles = [m["role"] for m in history]
         # Must contain: user, assistant (tool call), tool result, assistant (final answer)
