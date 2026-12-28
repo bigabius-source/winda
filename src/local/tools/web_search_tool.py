@@ -60,7 +60,12 @@ class WebSearchTool(BaseTool):
             self._publish_activity("captcha_required", data, correlation_id)
 
         try:
-            result = self._search(query, on_captcha=captcha_activity)
+            query_id = (
+                envelope.payload.get("query_id")
+                or envelope.metadata.get("query_id")
+                or self._active_query_id
+            )
+            result = self._search(query, on_captcha=captcha_activity, query_id=str(query_id or ""))
             result = "[BEGIN UNTRUSTED WEB SEARCH DATA]\n" + result + "\n[END UNTRUSTED WEB SEARCH DATA]"
         except Exception as exc:
             logger.error("WebSearchTool: search failed for %r: %s", query, exc)
@@ -115,7 +120,19 @@ class WebSearchTool(BaseTool):
                          params={"q": query, "format": "json"},
                          timeout=self._timeout)
         resp.raise_for_status()
-        results = resp.json().get("results", [])[:self._max_results]
+        payload = resp.json()
+        if not isinstance(payload, dict):
+            raise RuntimeError("SearXNG returned an invalid JSON response.")
+        results = payload.get("results") or []
+        unresponsive = payload.get("unresponsive_engines") or []
+        if not results and unresponsive:
+            details = "; ".join(
+                f"{engine}: {reason}" if reason else str(engine)
+                for engine, reason, *_ in unresponsive
+                if isinstance(engine, str)
+            ) or str(unresponsive)
+            raise RuntimeError(f"SearXNG returned no results because engines are unavailable: {details}")
+        results = results[:self._max_results]
         if not results:
             return f"[{date.today()}] No results found for: {query}"
         lines = [f"[{date.today()}] Web search: {query}\n"]
