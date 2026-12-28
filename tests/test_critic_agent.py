@@ -55,6 +55,14 @@ class TestStateMachine:
         with pytest.raises(ValueError, match="Illegal transition"):
             sm.transition(CriticAction.PUBLISH)  # invalid from IDLE
 
+    def test_reset_recovers_from_any_state(self):
+        sm = CriticStateMachine()
+        sm.transition(CriticAction.RECEIVE)
+        sm.transition(CriticAction.START_GRADE)
+        sm.transition(CriticAction.PUBLISH)
+        sm.reset()
+        assert sm.state == CriticState.IDLE
+
 
 # ------------------------------------------------------------------
 # _grade: score parsing
@@ -195,6 +203,16 @@ class TestResolveRubric:
 # ------------------------------------------------------------------
 
 class TestHandleGeneration:
+    def test_publish_failure_does_not_leave_critic_stuck(self):
+        agent, _ = _make_agent("Feedback: Good. [RESULT] 4")
+        env = self._make_envelope()
+        agent._pub.publish.side_effect = RuntimeError("bus down")
+        agent._dispatch(env)
+        assert agent._sm.state == CriticState.IDLE
+        agent._pub.publish.side_effect = None
+        agent._dispatch(env)
+        assert agent._sm.state == CriticState.IDLE
+
     def _make_envelope(self, tool_calls=None) -> MagicMock:
         env = MagicMock()
         env.subject = "response.generation"
