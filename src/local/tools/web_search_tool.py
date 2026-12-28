@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import re
 from collections import OrderedDict
 from datetime import date
@@ -32,7 +33,7 @@ def _positive_int(value, default: int) -> int:
 def _positive_float(value, default: float) -> float:
     try:
         parsed = float(value)
-        return parsed if parsed > 0 else default
+        return parsed if parsed > 0 and math.isfinite(parsed) else default
     except (TypeError, ValueError):
         logger.warning("Invalid positive number setting %r; using %s", value, default)
         return default
@@ -153,7 +154,11 @@ class WebSearchTool(BaseTool):
             if not url_match:
                 continue
             url = url_match.group(1).rstrip(".,)")
-            if urlsplit(url).scheme not in ("http", "https"):
+            try:
+                parsed_url = urlsplit(url)
+            except ValueError:
+                continue
+            if parsed_url.scheme not in ("http", "https") or not parsed_url.netloc:
                 continue
             snippet_index = url_index + 1
             snippet = lines[snippet_index].strip() if snippet_index < len(lines) else ""
