@@ -153,9 +153,23 @@ def _browser_endpoint(timeout: float = 12.0) -> str:
 
 def _is_captcha(url: str, html: str) -> bool:
     lower = html.lower()
-    return ("/sorry/" in url or "captcha-form" in lower
+    return ("/sorry/" in url.lower() or "captcha-form" in lower
             or ("iframe" in lower and "recaptcha" in lower)
             or "unusual traffic" in lower)
+
+
+def _google_intervention_status(url: str, html: str) -> str | None:
+    """Identify Google pages that need a person before search can continue."""
+    if _is_captcha(url, html):
+        return "captcha_required"
+    parsed = urlparse(url)
+    host = (parsed.hostname or "").lower()
+    path = parsed.path.lower()
+    if host == "accounts.google.com" or "servicelogin" in path:
+        return "google_sign_in_required"
+    if host == "consent.google.com" or path.startswith("/consent"):
+        return "google_consent_required"
+    return None
 
 
 def _parse_results_payload(payload: dict, max_results: int) -> list[dict]:
@@ -222,18 +236,35 @@ async def _search_google_async(query: str, max_results: int, timeout: float,
             try:
                 await page.goto(search_url, wait_until="domcontentloaded",
                                 timeout=max(1000, int((page_deadline-time.monotonic())*1000)))
+                reported_interventions = set()
                 while True:
                     html = await page.content()
-                    if _is_captcha(page.url, html):
+                    intervention = _google_intervention_status(page.url, html)
+                    if intervention:
                         if captcha_deadline is None:
                             captcha_deadline = time.monotonic() + max(1.0, captcha_timeout)
+                        if intervention not in reported_interventions:
+                            reported_interventions.add(intervention)
                             await page.bring_to_front()
+                            messages = {
+                                "captcha_required": (
+                                    "Google needs a CAPTCHA check. Complete it in the visible browser; "
+                                    "this search will continue automatically."
+                                ),
+                                "google_sign_in_required": (
+                                    "Google is asking for sign-in. Sign in to your Google account in "
+                                    "the visible Winda browser; this search will continue automatically."
+                                ),
+                                "google_consent_required": (
+                                    "Google is asking for a consent choice. Review and complete it in "
+                                    "the visible Winda browser; this search will continue automatically."
+                                ),
+                            }
                             if on_captcha:
-                                on_captcha({"status": "captcha_required",
-                                            "message": "Google needs a manual CAPTCHA check. Complete it in the browser window; this search will continue automatically."})
+                                on_captcha({"status": intervention, "message": messages[intervention]})
                         if time.monotonic() >= captcha_deadline:
                             raise TimeoutError(
-                                "Google CAPTCHA was not completed before the configured "
+                                "Google's manual verification or sign-in was not completed before "
                                 "manual_captcha_timeout expired."
                             )
                         await asyncio.sleep(1)
