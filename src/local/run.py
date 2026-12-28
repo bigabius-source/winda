@@ -201,7 +201,7 @@ def main() -> None:
     shared_conv = ConversationService()
 
     from local.services.model_service import ModelService
-    shared_model_service = ModelService(conversation_service=shared_conv)
+    shared_model_service = ModelService(conversation_service=shared_conv, model=args.model or None)
     threading.Thread(target=shared_model_service.run, daemon=True, name="model_service").start()
 
 
