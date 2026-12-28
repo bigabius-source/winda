@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
   effectDependencies: [] as unknown[],
+  readyState: "connecting" as "connecting" | "open" | "closed",
   onMessage: vi.fn(),
   dispatch: vi.fn(),
   sendJson: vi.fn(),
@@ -29,6 +30,7 @@ vi.mock("react", () => ({
 
 vi.mock("./useWebSocket", () => ({
   useWebSocket: () => ({
+    readyState: mocks.readyState,
     sendJson: mocks.sendJson,
     onMessage: mocks.onMessage,
   }),
@@ -46,6 +48,7 @@ import { useChatStream } from "./useChatStream";
 describe("useChatStream", () => {
   beforeEach(() => {
     mocks.effectDependencies = [];
+    mocks.readyState = "connecting";
     mocks.onMessage.mockReset();
     mocks.dispatch.mockReset();
     mocks.sendJson.mockReset();
@@ -95,6 +98,12 @@ describe("useChatStream", () => {
     };
     currentSocketHandler(event);
     expect(mocks.dispatch).toHaveBeenCalledWith(event);
+  });
+
+  it("resets an interrupted stream when the WebSocket closes", () => {
+    mocks.readyState = "closed";
+    useChatStream("session-new");
+    expect(mocks.dispatch).toHaveBeenCalledWith({ type: "connection_lost" });
   });
 
   it("sends a stable parent query ID with the query", () => {

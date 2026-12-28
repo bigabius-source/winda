@@ -64,9 +64,39 @@ describe("chatStreamReducer", () => {
 
     expect(state.messages[1].sources).toEqual([source]);
   });
+  it("clears an interrupted streaming turn after the WebSocket closes", () => {
+    let state = chatStreamReducer(initialChatStreamState, {
+      type: "query_sent",
+      query_id: "query-disconnected",
+      message: {
+        id: "user-disconnected",
+        query_id: "query-disconnected",
+        role: "user",
+        content: "question in progress",
+      },
+    });
+    state = chatStreamReducer(state, {
+      type: "thinking_chunk",
+      query_id: "query-disconnected",
+      chunk: "thinking",
+    });
 
+    state = chatStreamReducer(state, { type: "connection_lost" });
+
+    expect(state.status).toBe("idle");
+    expect(state.streaming).toBeNull();
+    expect(state.queryId).toBeNull();
+    expect(state.generatorState).toBe("idle");
+    expect(state.toast).toContain("Connection lost");
+    expect(state.messages[state.messages.length - 1]?.role).toBe("notice");
+    assertInvariant(state);
+  });
+
+  it("does not add a disconnect notice when no response is active", () => {
+    const next = chatStreamReducer(initialChatStreamState, { type: "connection_lost" });
+    expect(next).toBe(initialChatStreamState);
+  });
 });
-
 
 describe("search and compaction notifications", () => {
   it("shows the manual Google verification instruction", () => {

@@ -49,7 +49,8 @@ export type ChatStreamAction =
   | ToolTransitionEvent
   | { type: "load_history"; messages: ChatMessage[]; tokenCount?: number }
   | { type: "query_sent"; message: ChatMessage; query_id?: string }
-  | { type: "clear_toast" };
+  | { type: "clear_toast" }
+  | { type: "connection_lost" };
 
 function isStaleQueryEvent(state: ChatStreamState, queryId: string): boolean {
   return state.queryId !== null && queryId !== state.queryId;
@@ -253,6 +254,27 @@ export function chatStreamReducer(
         return { ...state, generatorState: "retrieving" };
       }
       return state;
+    }
+
+    case "connection_lost": {
+      if (state.status !== "streaming") return state;
+      const message: ChatMessage = {
+        id: `connection-lost-${state.queryId ?? Date.now()}`,
+        role: "notice",
+        content: "Connection to Winda was lost. The interrupted response was cancelled; please send your message again after reconnecting.",
+      };
+      return {
+        ...state,
+        status: "idle",
+        streaming: null,
+        pendingToolCalls: [],
+        pendingToolStart: null,
+        pendingSources: {},
+        queryId: null,
+        generatorState: "idle",
+        messages: [...state.messages, message],
+        toast: "Connection lost. The interrupted response did not complete.",
+      };
     }
 
     case "clear_toast":

@@ -16,7 +16,6 @@ import os
 import re
 import shutil
 import signal
-import socket
 import subprocess
 import threading
 import time
@@ -81,10 +80,16 @@ def sys_platform_is_macos() -> bool:
     return sys.platform == "darwin"
 
 
-def _free_port() -> int:
-    with socket.socket() as sock:
-        sock.bind(("127.0.0.1", 0))
-        return int(sock.getsockname()[1])
+def _read_cdp_port(profile: Path) -> int | None:
+    """Read Chromium's atomically published remote-debugging port."""
+    try:
+        first_line = (profile / "DevToolsActivePort").read_text(
+            encoding="ascii"
+        ).splitlines()[0]
+        port = int(first_line)
+    except (OSError, UnicodeError, ValueError, IndexError):
+        return None
+    return port if 1 <= port <= 65535 else None
 
 
 def _pid_is_running(pid: int) -> bool:
@@ -257,11 +262,13 @@ def _browser_endpoint(timeout: float = 12.0) -> str:
 
         if _PROCESS is None:
             executable = _find_browser()
-            port = _free_port()
+            # Chromium allocates and publishes its own CDP port. Reserving a
+            # free port in advance creates a close-then-bind race.
+            (profile / "DevToolsActivePort").unlink(missing_ok=True)
             command = [
                 executable,
                 "--remote-debugging-address=127.0.0.1",
-                f"--remote-debugging-port={port}",
+                "--remote-debugging-port=0",
                 f"--user-data-dir={profile}",
                 "--no-first-run",
                 "--no-default-browser-check",
@@ -275,16 +282,10 @@ def _browser_endpoint(timeout: float = 12.0) -> str:
             else:
                 kwargs["start_new_session"] = True
             _PROCESS = subprocess.Popen(command, **kwargs)
-            _PID, _PORT = _PROCESS.pid, port
-            temp_state = state_path.with_suffix(".tmp")
-            temp_state.write_text(
-                json.dumps({"pid": _PID, "port": _PORT}), encoding="utf-8"
-            )
-            os.replace(temp_state, state_path)
+            _PID = _PROCESS.pid
+            _PORT = None
 
-        port = _PORT
         deadline = time.monotonic() + timeout
-        endpoint = f"http://127.0.0.1:{port}"
         while time.monotonic() < deadline:
             if _PROCESS is None or _PROCESS.poll() is not None:
                 _PROCESS = None
@@ -292,9 +293,20 @@ def _browser_endpoint(timeout: float = 12.0) -> str:
                 _PID = None
                 state_path.unlink(missing_ok=True)
                 raise RuntimeError("The Google browser exited during startup.")
-            if _cdp_is_alive(port):
-                return endpoint
+
+            if _PORT is None:
+                _PORT = _read_cdp_port(profile)
+                if _PORT is not None:
+                    temp_state = state_path.with_suffix(".tmp")
+                    temp_state.write_text(
+                        json.dumps({"pid": _PID, "port": _PORT}), encoding="utf-8"
+                    )
+                    os.replace(temp_state, state_path)
+
+            if _PORT is not None and _cdp_is_alive(_PORT):
+                return f"http://127.0.0.1:{_PORT}"
             time.sleep(0.2)
+
         if _PROCESS is not None and _PROCESS.poll() is None:
             failed_process = _PROCESS
             _PROCESS = None
@@ -311,6 +323,7 @@ def _browser_endpoint(timeout: float = 12.0) -> str:
                     logger.warning("Could not stop Chromium after CDP startup timeout")
             try:
                 state_path.unlink(missing_ok=True)
+                (profile / "DevToolsActivePort").unlink(missing_ok=True)
             except OSError:
                 pass
             raise TimeoutError(

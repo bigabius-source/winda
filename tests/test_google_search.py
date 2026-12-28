@@ -386,8 +386,6 @@ def test_browser_endpoint_does_not_reuse_saved_pid_for_unrelated_process(tmp_pat
     monkeypatch.setattr(google_search_module, "_pid_is_running", lambda pid: pid == 12345)
     monkeypatch.setattr(google_search_module, "_process_uses_profile", lambda pid, path: False)
     monkeypatch.setattr(google_search_module, "_find_browser", lambda: "chrome")
-    monkeypatch.setattr(google_search_module, "_free_port", lambda: 9333)
-
     class FakeProcess:
         pid = 23456
         def poll(self):
@@ -400,11 +398,18 @@ def test_browser_endpoint_does_not_reuse_saved_pid_for_unrelated_process(tmp_pat
             return None
 
     process = FakeProcess()
-    monkeypatch.setattr(google_search_module.subprocess, "Popen", lambda *args, **kwargs: process)
+    def fake_popen(command, **kwargs):
+        assert "--remote-debugging-port=0" in command
+        (profile / "DevToolsActivePort").write_text(
+            "9333\\n/devtools/browser/fake-id\\n", encoding="ascii"
+        )
+        return process
+    monkeypatch.setattr(google_search_module.subprocess, "Popen", fake_popen)
     monkeypatch.setattr(google_search_module, "_cdp_is_alive", lambda port: port == 9333)
 
     assert google_search_module._browser_endpoint(timeout=0.5) == "http://127.0.0.1:9333"
     assert google_search_module._PID == 23456
+    assert google_search_module._PORT == 9333
     assert json.loads(state_path.read_text(encoding="utf-8")) == {"pid": 23456, "port": 9333}
 
 

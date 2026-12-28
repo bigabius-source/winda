@@ -38,7 +38,7 @@ export function useChatStream(
       ? `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}/ws/chat/${sessionId}`
       : `/ws/chat/${sessionId}`;
 
-  const { sendJson, onMessage } = useWebSocket(wsUrl);
+  const { readyState, sendJson, onMessage } = useWebSocket(wsUrl);
   const [state, dispatch] = useReducer(chatStreamReducer, initialChatStreamState);
   const onResponseRef = useRef(onResponse);
   onResponseRef.current = onResponse;
@@ -46,6 +46,12 @@ export function useChatStream(
   // its former session ID in the gap before the effect cleanup runs.
   const sessionIdRef = useRef(sessionId);
   sessionIdRef.current = sessionId;
+
+  useEffect(() => {
+    if (readyState === "closed") {
+      dispatch({ type: "connection_lost" });
+    }
+  }, [readyState]);
 
   useEffect(() => {
     return onMessage((raw) => {

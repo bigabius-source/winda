@@ -149,10 +149,57 @@ def _stream(url: str, validated: _ValidatedURL, remaining_timeout: float):
             "GET",
             url,
             timeout=timeout,
-            headers={"User-Agent": _USER_AGENT},
+            headers={"User-Agent": _USER_AGENT, "Accept-Encoding": "identity"},
             follow_redirects=False,
         ) as response:
             yield response
+
+
+def _read_bounded_body(response, max_bytes: int, deadline: float, timeout: float) -> tuple[bytes, bool]:
+    """Read a response without allowing decompression to exceed the body budget.
+
+    HTTPX's iter_bytes() transparently decompresses a decoder chunk before
+    yielding it. A small compressed chunk can therefore allocate a very large
+    byte string before the caller can enforce its limit. iter_raw() keeps the
+    input compressed; zlib's max_length bounds each decompression operation to
+    the remaining budget plus one detection byte.
+    """
+    import zlib
+
+    content_encoding = response.headers.get("content-encoding", "identity").strip().lower()
+    if content_encoding in ("", "identity"):
+        decompressor = None
+    elif content_encoding == "gzip":
+        decompressor = zlib.decompressobj(16 + zlib.MAX_WBITS)
+    elif content_encoding == "deflate":
+        decompressor = zlib.decompressobj(zlib.MAX_WBITS)
+    else:
+        raise ValueError(
+            f"Unsupported HTTP content encoding: {content_encoding}. "
+            "The server must support identity, gzip, or deflate."
+        )
+
+    collected = bytearray()
+    for raw_chunk in response.iter_raw():
+        if time.monotonic() >= deadline:
+            raise TimeoutError(f"Web fetch exceeded overall timeout of {timeout}s.")
+        if not raw_chunk:
+            continue
+        remaining = max_bytes - len(collected)
+        decoded = (
+            raw_chunk if decompressor is None
+            else decompressor.decompress(raw_chunk, remaining + 1)
+        )
+        if len(decoded) > remaining:
+            collected.extend(decoded[:remaining])
+            return bytes(collected), True
+        collected.extend(decoded)
+        if decompressor is not None and decompressor.unconsumed_tail:
+            return bytes(collected), True
+
+    if decompressor is not None and not decompressor.eof:
+        raise ValueError("The compressed HTTP response ended before the stream was complete.")
+    return bytes(collected), False
 
 
 class WebFetchTool(BaseTool):
@@ -222,17 +269,10 @@ class WebFetchTool(BaseTool):
                 ):
                     return f"Unsupported content type: {content_type}"
 
-                collected = bytearray()
-                for chunk in response.iter_bytes():
-                    if time.monotonic() >= deadline:
-                        raise TimeoutError(f"Web fetch exceeded overall timeout of {self._timeout}s.")
-                    remaining = max_body_bytes - len(collected)
-                    if len(chunk) > remaining:
-                        collected.extend(chunk[:remaining])
-                        truncated = True
-                        break
-                    collected.extend(chunk)
-                body = bytes(collected)
+                body, body_truncated = _read_bounded_body(
+                    response, max_body_bytes, deadline, self._timeout
+                )
+                truncated = truncated or body_truncated
                 break
         else:
             raise ValueError(f"Too many redirects (maximum {_MAX_REDIRECTS}).")

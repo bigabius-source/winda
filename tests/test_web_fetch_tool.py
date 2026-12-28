@@ -38,7 +38,7 @@ def _make_http_response(html: str, status_code: int = 200):
     mock_resp.status_code = status_code
     mock_resp.headers = {}
     mock_resp.encoding = "utf-8"
-    mock_resp.iter_bytes.return_value = [html.encode("utf-8")]
+    mock_resp.iter_raw.return_value = [html.encode("utf-8")]
     mock_resp.raise_for_status.return_value = None
     mock_resp.__enter__.return_value = mock_resp
     mock_resp.__exit__.return_value = False
@@ -128,18 +128,43 @@ class TestFetch:
         )
         timeout = client.stream.call_args.kwargs["timeout"]
         assert timeout.read == pytest.approx(2.0)
+        assert client.stream.call_args.kwargs["headers"]["Accept-Encoding"] == "identity"
 
     def test_overall_deadline_stops_slow_drip_responses(self):
         tool = _make_tool(max_chars=1000)
         tool._timeout = 0.4
         response = _make_http_response("<p>slow</p>")
-        response.iter_bytes.return_value = [b"a", b"b", b"c"]
+        response.iter_raw.return_value = [b"a", b"b", b"c"]
         with patch("local.tools.web_fetch_tool._validate_url"), \
              patch("local.tools.web_fetch_tool._stream", return_value=response) as mock_stream, \
              patch("local.tools.web_fetch_tool.time.monotonic", side_effect=[0.0, 0.1, 0.5]):
             with pytest.raises(TimeoutError, match="overall timeout"):
                 tool._fetch("https://example.com")
         assert mock_stream.call_args.args[2] == pytest.approx(0.3)
+
+    def test_gzip_decompression_is_bounded_before_large_allocation(self):
+        import gzip
+
+        tool = _make_tool(max_chars=20)
+        response = _make_http_response("")
+        response.headers = {"content-encoding": "gzip", "content-type": "text/html"}
+        response.iter_raw.return_value = [gzip.compress(b"<p>" + b"A" * 2_000_000 + b"</p>")]
+        with patch("local.tools.web_fetch_tool._validate_url"), patch(
+            "local.tools.web_fetch_tool._stream", return_value=response
+        ):
+            result = tool._fetch("https://example.com")
+        assert "truncated at 20 chars" in result
+        assert len(result) <= 20 + len("\n[truncated at 20 chars]")
+
+    def test_unsupported_compression_is_rejected(self):
+        tool = _make_tool(max_chars=100)
+        response = _make_http_response("<p>hello</p>")
+        response.headers = {"content-encoding": "br", "content-type": "text/html"}
+        with patch("local.tools.web_fetch_tool._validate_url"), patch(
+            "local.tools.web_fetch_tool._stream", return_value=response
+        ):
+            with pytest.raises(ValueError, match="Unsupported HTTP content encoding"):
+                tool._fetch("https://example.com")
 
     def test_http_error_raises(self):
         tool = _make_tool()
