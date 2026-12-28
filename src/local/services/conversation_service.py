@@ -150,7 +150,9 @@ class ConversationService:
                     }
                 else:
                     self._sessions[sid] = value
-            for sid in self._sessions:
+            for sid, entry in self._sessions.items():
+                if isinstance(entry, dict):
+                    entry.setdefault("transcript", list(entry.get("messages", [])))
                 self._revisions[sid] = self._next_revision()
             # Enforce session cap on load
             while len(self._sessions) > _MAX_SESSIONS:
