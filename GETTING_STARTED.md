@@ -172,7 +172,7 @@ Your default browser will open to **http://localhost:8000** and you can start ch
 You skipped the "Add Python to PATH" checkbox. Go to Control Panel → Programs → Uninstall a program, remove Python, then reinstall from Step 1 and check that box.
 
 **"'local2' is not recognized as an internal or external command"**
-Close Command Prompt and open a new one. If that doesn't fix it, run `python -m pip install .  # run from the cloned winda source directory after building frontend` instead, then try again.
+Close Command Prompt and open a new one. If that doesn't fix it, run `python -m pip install .` (run from the cloned `winda` directory after building the frontend) instead, then try again.
 
 **Ollama isn't responding / chat just spins**
 Check the system tray for the llama icon. If it's not there, open the Start menu, find Ollama, and launch it. Give it 30 seconds to start before trying LoCAL2 again.
