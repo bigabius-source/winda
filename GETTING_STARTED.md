@@ -5,8 +5,9 @@
 ---
 
 **Release note:** the PyPI package is still at `0.3.7`; this branch prepares
-`0.3.8`. Until the new wheel is published, `pipx install local2` installs the
-older release. The updated source and packaged frontend are being verified in CI.
+`0.3.8`. Do not install `local2` from PyPI yet: it still serves the older `0.3.7` package.
+For the current development snapshot, install directly from the `gpt-development`
+branch with `pipx install "git+https://github.com/bigabius-source/winda.git@gpt-development"`.
 
 ---
 
@@ -14,7 +15,7 @@ older release. The updated source and packaged frontend are being verified in CI
 
 ```bash
 brew install ollama pipx     # one-time prerequisites
-pipx install local2
+pipx install "git+https://github.com/bigabius-source/winda.git@gpt-development"
 local2 setup                 # pulls required models, writes initial config
 local2                       # opens the web UI at http://localhost:8000
 ```
@@ -42,7 +43,7 @@ This guide walks through installation step by step. No prior experience with Pyt
 
 **Estimated time:** 20–30 minutes, plus download time for the AI models.
 
-**Minimum hardware:** 16 GB RAM, Windows 10 version 2004 or newer (or Windows 11). 8 GB RAM will work but will be slower.
+**Minimum hardware:** 16 GB RAM recommended for the default `gemma4:e4b` model, Windows 10 version 2004 or newer (or Windows 11). 8 GB systems are not recommended and may fail to load the model or allocate its context.
 
 ---
 
@@ -90,12 +91,7 @@ LoCAL2 uses several AI models. You download them once — they are stored perman
 
 Open Command Prompt and run each of these commands, pressing Enter after each one and waiting for it to finish:
 
-**Default text model (~5 GB):**
-```
-ollama pull gemma4:e4b-mlx
-```
-
-**Vision model (~10 GB — for image queries):**
+**Default text and vision model (~6.3 GB):**
 ```
 ollama pull gemma4:e4b
 ```
@@ -105,14 +101,10 @@ ollama pull gemma4:e4b
 ollama pull nomic-embed-text
 ```
 
-**Response quality evaluator (~4.1 GB — optional but recommended):**
-```
-ollama pull prometheus-7b:latest
-```
 
 Each command shows a progress bar. Wait for it to say `success` before moving on. If your internet connection drops partway through, just run the same command again — it will resume where it left off.
 
-> You can skip `prometheus-7b` for now. LoCAL2 will still work fully — you just won't see quality scores on responses. You can always pull it later.
+> The response critic reuses `gemma4:e4b`; no separate evaluator model needs to be downloaded.
 
 ---
 
@@ -129,7 +121,7 @@ Google may occasionally show a CAPTCHA or temporarily rate-limit automated searc
 Open Command Prompt and run:
 
 ```
-pip install local2
+pip install "git+https://github.com/bigabius-source/winda.git@gpt-development"
 ```
 
 You'll see a lot of text scroll by. Wait for the line that says `Successfully installed local2`.
@@ -202,9 +194,7 @@ local2 setup
 5. Pulls `nomic-embed-text` (embeddings for memory and RAG library)
 6. Installs Playwright Chromium for Google Search
 
-The default text model is `gemma4:e4b-mlx`. To pre-fetch it: `ollama pull gemma4:e4b-mlx`.
-
-The critic uses `prometheus-7b:latest` (pulled on first use, or run `ollama pull prometheus-7b:latest` to pre-fetch).
+The default text and vision model is `gemma4:e4b`. The critic reuses this installed model; no separate Prometheus model is required.
 
 ---
 
