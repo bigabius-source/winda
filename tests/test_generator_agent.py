@@ -698,7 +698,10 @@ def test_build_messages_folds_current_and_legacy_compaction_summaries_into_syste
 
 def test_cancellation_listener_uses_a_thread_owned_publisher(monkeypatch):
     agent = GeneratorAgent.__new__(GeneratorAgent)
-    agent.id = "generator-test"
+    monkeypatch.setattr(
+        "local.participants.participant.get_config",
+        lambda _name: {"id": "generator-test"},
+    )
     agent._pub = MagicMock()
     agent._handle_query_cancelled = MagicMock()
 
