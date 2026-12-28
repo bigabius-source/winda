@@ -5,13 +5,19 @@ embed_model: "nomic-embed-text"
 embedding_timeout: 120
 n_results: 5
 model: "gemma4:e4b"    # used by MemoryAgent for intent/entity classification and summarization
+temperature: 0.0
+top_p: 0.95
+top_k: 64
+write_enabled: true
 
 ingest:
   dedup_threshold: 0.90    # cosine similarity above which an existing engram is merged rather than accumulated
 
 retrieval:
-  min_similarity: 0.85     # cosine similarity threshold; converted to distance (1 - sim) at query time
-  max_results: 7           # cap on injected summaries; 0.85+ typically yields 0-3 in practice
+  min_similarity: 0.75
+  max_results: 7
+  base_cap: 2
+  high_confidence_threshold: 0.90
 
 summarize_prompt: |
   Summarize what was established in this exchange in 2-4 sentences.
