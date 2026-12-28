@@ -254,7 +254,7 @@ class TestHandleQuery:
                 "Who wrote Pride and Prejudice?", session_id="s-hist"
             ))
         history = agent._conv.get_history("s-hist")
-        assert history[0] == {"role": "user", "content": "Who wrote Pride and Prejudice?"}
+        assert history[0] == {"role": "user", "content": "Who wrote Pride and Prejudice?", "query_id": "qid-1"}
         assert history[1] == {"role": "assistant", "content": "Jane Austen"}
 
     def test_tool_call_exchange_saved_in_history(self):
@@ -430,7 +430,7 @@ class TestInterruptedGeneration:
 
         history = agent._conv.get_history("s-partial")
         assert history == [
-            {"role": "user", "content": "question"},
+            {"role": "user", "content": "question", "query_id": "qid-1"},
             {"role": "assistant", "content": "partial answer"},
         ]
         assert agent._sm.state == GeneratorState.IDLE
@@ -447,7 +447,7 @@ class TestInterruptedGeneration:
             agent._handle_query(TestHandleQuery()._make_query_envelope("question", session_id="s-no-token"))
 
         assert agent._conv.get_history("s-no-token") == [
-            {"role": "user", "content": "question"},
+            {"role": "user", "content": "question", "query_id": "qid-1"},
         ]
 
     def test_tool_dispatch_exception_is_saved_as_tool_result(self):
