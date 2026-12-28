@@ -328,7 +328,7 @@ class ToolWindow(BaseObservabilityWindow):
         self._on_lib_click = on_lib_click
         self._lib_tooltip = lib_tooltip
         config_key = self._CONFIG_NAME.get(tool_name, tool_name)
-        config_exists = (_repo_root() / "config" / f"{config_key}.yaml").exists()
+        config_exists = bool(get_config(config_key))
         super().__init__(
             title=tool_name,
             publisher=publisher,
