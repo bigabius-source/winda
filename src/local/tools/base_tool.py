@@ -166,8 +166,12 @@ class BaseTool(Participant):
         """Handle extra subscribed subjects. Override in subclasses."""
 
     def run(self) -> None:
-        self._announce_schema()
-        logger.info("%s ready", self.id)
+        try:
+            self._announce_schema()
+        except Exception as exc:
+            logger.exception("%s: failed to announce tool schema; tool is unavailable: %s", self.id, exc)
+        else:
+            logger.info("%s ready", self.id)
         while True:
             try:
                 envelope = self._sub.receive()
@@ -177,7 +181,10 @@ class BaseTool(Participant):
             if envelope.subject == TOOL_SCHEMA_REQUEST:
                 if self.CONFIG_NAME:
                     ConfigManager.invalidate(self.CONFIG_NAME)
-                self._announce_schema()
+                try:
+                    self._announce_schema()
+                except Exception as exc:
+                    logger.exception("%s: failed to refresh tool schema: %s", self.id, exc)
             elif envelope.subject == self._request_subject:
                 cid = envelope.correlation_id or ""
                 self._active_query_id = (
