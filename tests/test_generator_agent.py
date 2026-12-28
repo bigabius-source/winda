@@ -263,7 +263,7 @@ class TestHandleQuery:
             ))
         history = agent._conv.get_history("s-hist")
         assert history[0] == {"role": "user", "content": "Who wrote Pride and Prejudice?", "query_id": "qid-1"}
-        assert history[1] == {"role": "assistant", "content": "Jane Austen"}
+        assert history[1] == {"role": "assistant", "content": "Jane Austen", "query_id": "qid-1", "model": "test-model", "prompt_tokens": 0}
 
     def test_exhausting_tool_iterations_publishes_visible_error(self):
         agent = _make_agent()
@@ -287,10 +287,11 @@ class TestHandleQuery:
         tool_resp = _make_ollama_response("", tool_calls=tc)
         final_resp = _make_ollama_response("Jane Austen was born in 1775.")
         with patch.object(agent._ollama_client, "chat", side_effect=[tool_resp, final_resp]):
-            with patch.object(agent._tool_dispatcher, "execute", return_value=("result: Jane Austen born 1775", False)):
+            with patch.object(agent._tool_dispatcher, "execute", return_value=("result: Jane Austen born 1775", False)) as execute_mock:
                 agent._handle_query(self._make_query_envelope("When was Jane Austen born?", session_id="s-tool"))
-        assert agent._tool_dispatcher.execute.call_args.args[2] == "qid-1"
-        assert agent._tool_dispatcher.execute.call_args.kwargs["timeout"] >= 360
+        assert execute_mock.call_args.args[2] == "qid-1"
+        assert execute_mock.call_args.kwargs["timeout"] >= 360
+        assert execute_mock.call_args.kwargs["session_id"] == "s-tool"
         history = agent._conv.get_history("s-tool")
         roles = [m["role"] for m in history]
         # Must contain: user, assistant (tool call), tool result, assistant (final answer)
@@ -505,5 +506,5 @@ class TestInterruptedGeneration:
 
         history = agent._conv.get_history("s-tool-error")
         assert [m["role"] for m in history] == ["user", "assistant", "tool", "assistant"]
-        assert "tool error" in history[2]["content"]
+        assert history[2]["content"].startswith("[error: tool lookup failed:")
         assert history[-1]["content"] == "Recovered answer"
