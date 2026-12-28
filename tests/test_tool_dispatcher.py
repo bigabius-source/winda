@@ -22,8 +22,12 @@ class FakeSubscriber:
         return self.messages.popleft() if self.messages else None
 
 
-def _result(correlation_id: str, result: str):
-    return SimpleNamespace(correlation_id=correlation_id, payload={"result": result})
+def _result(correlation_id: str, result: str, sources=None):
+    return SimpleNamespace(
+        correlation_id=correlation_id,
+        payload={"result": result, "sources": sources or []},
+        metadata={},
+    )
 
 
 def test_late_result_from_previous_tool_call_is_not_reused(monkeypatch):
@@ -45,7 +49,7 @@ def test_late_result_from_previous_tool_call_is_not_reused(monkeypatch):
     def publish(message, **kwargs):
         original_publish(message, **kwargs)
         dispatcher._result_sub.messages.append(
-            _result(kwargs["correlation_id"], "CURRENT_FETCH_RESULT")
+            _result(kwargs["correlation_id"], "CURRENT_FETCH_RESULT", [{"type": "web", "url": "https://example.com"}])
         )
 
     dispatcher._pub.publish = publish
@@ -60,6 +64,9 @@ def test_late_result_from_previous_tool_call_is_not_reused(monkeypatch):
     assert message.tool == "web_fetch"
     assert kwargs["correlation_id"] != "parent-query-id"
     assert message.correlation_id == kwargs["correlation_id"]
+    assert message.query_id == "parent-query-id"
+    assert kwargs["metadata"]["query_id"] == "parent-query-id"
+    assert dispatcher._last_sources == [{"type": "web", "url": "https://example.com"}]
 
 
 def test_each_tool_invocation_publishes_a_new_call_id(monkeypatch):
