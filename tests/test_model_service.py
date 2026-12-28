@@ -1,0 +1,77 @@
+"""Tests for ModelService compaction configuration and failure reporting."""
+
+from types import SimpleNamespace
+from unittest.mock import MagicMock
+
+from local.protocol.envelope import MessageEnvelope
+from local.protocol.messages import CompactionResult
+from local.services.model_service import ModelService
+
+
+def _service():
+    service = ModelService.__new__(ModelService)
+    service._conv = MagicMock()
+    service._conv.get_history_snapshot.return_value = (
+        [{"role": "user", "content": "Question"}, {"role": "assistant", "content": "Answer"}],
+        1,
+    )
+    service._conv.get_token_count.return_value = 100
+    service._conv.replace_messages_if_revision.return_value = True
+    service._pub = MagicMock()
+    return service
+
+
+def _envelope():
+    return MessageEnvelope.create(
+        message_type="compaction_request",
+        subject="compaction.request",
+        sender_id="test",
+        payload={"session_id": "session-1"},
+        correlation_id="query-1",
+    )
+
+
+def test_compaction_uses_models_default_and_finite_timeout(monkeypatch):
+    service = _service()
+    configs = {
+        "generator": {"models": {"default": "gemma4:e4b"}, "ollama_timeout": 7},
+        "compaction": {
+            "tail_turns": 1,
+            "system_prompt": "Summarize.",
+            "summary_prefix": "[SUMMARY]",
+        },
+    }
+    monkeypatch.setattr("local.services.model_service.get_config", lambda name: configs[name])
+    client = MagicMock()
+    client.chat.return_value = SimpleNamespace(message=SimpleNamespace(content="Short summary"))
+    client_factory = MagicMock(return_value=client)
+    monkeypatch.setattr("ollama.Client", client_factory)
+
+    service._compact(_envelope())
+
+    client_factory.assert_called_once_with(timeout=7.0)
+    assert client.chat.call_args.kwargs["model"] == "gemma4:e4b"
+    result = service._pub.publish.call_args.args[0]
+    assert isinstance(result, CompactionResult)
+    assert result.summary == "Short summary"
+    assert result.error == ""
+
+
+def test_compaction_reports_missing_model_instead_of_silently_failing(monkeypatch):
+    service = _service()
+    configs = {
+        "generator": {"models": {}},
+        "compaction": {
+            "tail_turns": 1,
+            "system_prompt": "Summarize.",
+            "summary_prefix": "[SUMMARY]",
+        },
+    }
+    monkeypatch.setattr("local.services.model_service.get_config", lambda name: configs[name])
+
+    service._compact(_envelope())
+
+    result = service._pub.publish.call_args.args[0]
+    assert isinstance(result, CompactionResult)
+    assert "No generator model configured" in result.error
+    assert service._conv.replace_messages_if_revision.call_count == 0
