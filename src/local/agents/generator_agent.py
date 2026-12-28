@@ -69,7 +69,7 @@ class GeneratorAgent(BaseAgent):
         self._model: str = model or self._models.get("default", "")
         self._active_model: str = self._model
         self._options: dict = {
-            "num_ctx": cfg.get("num_ctx") or cfg.get("num_ctx_max") or 131072,
+            "num_ctx": cfg.get("num_ctx") or cfg.get("num_ctx_max") or 16384,
             "temperature": temperature if temperature is not None else cfg["temperature"],
             "top_p": cfg.get("top_p", 0.95),
             "top_k": cfg.get("top_k", 64),
