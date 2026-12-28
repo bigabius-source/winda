@@ -30,6 +30,18 @@ def _make_envelope(query: str, answer: str, error: bool = False, query_id: str =
     return env
 
 
+class TestBackgroundDispatch:
+    def test_generation_is_queued_without_blocking_dispatch(self):
+        agent, memory, llm = _make_agent()
+        agent._dispatch(_make_envelope("Q", "A"))
+        assert agent._background_queue.qsize() == 1
+        llm.chat.assert_not_called()
+        queued = agent._background_queue.get_nowait()
+        agent._handle_generation(queued)
+        agent._background_queue.task_done()
+        memory.write_episodic.assert_called_once()
+
+
 # ------------------------------------------------------------------
 # State machine
 # ------------------------------------------------------------------
