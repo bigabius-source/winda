@@ -203,7 +203,7 @@ async def _resolve_google_redirect(url: str) -> str:
 
 
 async def _search_google_async(query: str, max_results: int, timeout: float,
-                               captcha_timeout: float, on_captcha=None) -> str:
+                               captcha_timeout: float = 300, on_captcha=None) -> str:
     try:
         from playwright.async_api import async_playwright
     except ImportError as exc:
