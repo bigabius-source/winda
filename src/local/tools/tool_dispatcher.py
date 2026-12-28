@@ -77,7 +77,7 @@ class ToolDispatcher(Participant):
             sender_id=self.id,
             correlation_id=tool_call_id,
             user_id=user_id,
-            metadata={"query_id": correlation_id},
+            metadata={k: v for k, v in {"query_id": correlation_id, "session_id": session_id}.items() if v},
         )
         effective_timeout = self._tool_timeout if timeout is None else max(0.1, float(timeout))
         deadline = time.monotonic() + effective_timeout
