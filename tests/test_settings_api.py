@@ -16,7 +16,7 @@ def test_partial_update_uses_data_dir_and_preserves_existing_values(tmp_path, mo
     saved = tmp_path / "user-data" / "config" / "generator.yaml"
     assert saved.is_file()
     effective = settings_api.read_section("generator")
-    assert effective["model"] == "gemma4:e4b"
+    assert effective["models"]["default"] == "gemma4:e4b"
     assert effective["temperature"] == 0.2
 
 
