@@ -3,8 +3,16 @@
 from __future__ import annotations
 
 import yaml
+import pytest
 
 from local.config_loader import ConfigManager
+
+
+@pytest.fixture(autouse=True)
+def _clear_config_cache():
+    ConfigManager.invalidate()
+    yield
+    ConfigManager.invalidate()
 
 
 def _write_yaml(path, value):
