@@ -1,11 +1,16 @@
 id: generator
-model: gemma4:e4b
+models:
+  default: gemma4:e4b
+  quality: gemma4:31b-mlx
+  vision: gemma4:e4b
 temperature: 1.0
 top_p: 0.95
 top_k: 64
 num_ctx: 16384
 max_tool_iterations: 5
-tool_timeout: 360
+critique_inject_min_score: 5
+capsule_feedback_chars: 300
+tool_timeout: 120
 ollama_timeout: 120
 think: true
 max_attachment_chars: 32000
