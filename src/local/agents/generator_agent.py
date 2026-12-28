@@ -134,6 +134,11 @@ class GeneratorAgent(BaseAgent):
     # ------------------------------------------------------------------
 
     def _handle_query(self, envelope: MessageEnvelope) -> None:
+        session_id = envelope.payload.get("session_id") or ""
+        with self._conv.session_operation(session_id):
+            self._handle_query_locked(envelope)
+
+    def _handle_query_locked(self, envelope: MessageEnvelope) -> None:
         msg = MemoryContext.from_envelope(envelope)
         query: str = msg.query
         session_id: str | None = msg.session_id or None
