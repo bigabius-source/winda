@@ -197,13 +197,14 @@ class MemoryService:
         # Serialize the final insert with early score/sentiment updates. If a
         # rating arrives while embedding is in progress, it is merged here.
         with self._annotation_lock:
-            meta.update(self._pending_annotations.pop(doc_id, {}))
+            meta.update(self._pending_annotations.get(doc_id, {}))
             self._collection.add(
                 ids=[doc_id],
                 documents=[content],
                 embeddings=[embedding],
                 metadatas=[meta],
             )
+            self._pending_annotations.pop(doc_id, None)
         logger.debug("MemoryService: wrote episodic engram %s", doc_id)
         return doc_id
 
