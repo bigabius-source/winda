@@ -91,10 +91,17 @@ class _PinnedNetworkBackend:
         if not addresses:
             raise OSError(f"No validated address was pinned for hostname {host!r}.")
         last_error = None
+        deadline = time.monotonic() + timeout if timeout is not None else None
         for address in addresses:
+            remaining = (
+                max(0.0, deadline - time.monotonic())
+                if deadline is not None else None
+            )
+            if remaining is not None and remaining <= 0:
+                break
             try:
                 return self._backend.connect_tcp(
-                    address, port, timeout=timeout,
+                    address, port, timeout=remaining,
                     local_address=local_address, socket_options=socket_options,
                 )
             except self._connect_errors as exc:
