@@ -477,7 +477,7 @@ def test_compaction_replaces_model_history_but_preserves_visible_transcript(tmp_
         *original[2:],
     ]
 
-    assert service.replace_messages_if_revision("session-1", revision, compacted)
+    assert service.replace_messages_if_revision("session-1", compacted, revision)
     assert service.get_history("session-1") == compacted
     assert service.get_transcript("session-1") == original
 
