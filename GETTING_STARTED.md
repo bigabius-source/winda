@@ -182,7 +182,7 @@ Google may temporarily block automated browser searches. Wait and try again late
 
 ```bash
 brew install pipx
-pipx install local2
+pipx install "git+https://github.com/bigabius-source/winda.git@gpt-development"
 local2 setup
 ```
 
