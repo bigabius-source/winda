@@ -859,8 +859,9 @@ class MainWindow(QMainWindow):
         if win:
             win.append_activity(envelope)
         payload = envelope.payload or {}
-        if payload.get("event") == "request" and envelope.correlation_id:
-            self._pending_ground.setdefault(envelope.correlation_id, set()).add(tool_name)
+        query_id = envelope.metadata.get("query_id") or payload.get("query_id") or ""
+        if payload.get("event") == "request" and query_id:
+            self._pending_ground.setdefault(query_id, set()).add(tool_name)
 
     def _request_tool_schemas(self) -> None:
         self._publisher.publish(ToolSchemaRequest(), sender_id="ui")
@@ -1095,6 +1096,8 @@ class MainWindow(QMainWindow):
 
     def _clear_log(self) -> None:
         self._pending.clear()
+        self._pending_attachments.clear()
+        self._pending_ground.clear()
         self._response_widgets.clear()
         while self._log_layout.count() > 1:
             item = self._log_layout.takeAt(0)
