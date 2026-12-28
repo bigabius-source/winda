@@ -219,9 +219,24 @@ def _browser_endpoint(timeout: float = 12.0) -> str:
 
 def _is_captcha(url: str, html: str) -> bool:
     lower = html.lower()
-    return ("/sorry/" in url.lower() or "captcha-form" in lower
-            or ("iframe" in lower and "recaptcha" in lower)
-            or "unusual traffic" in lower)
+    markers = (
+        "unusual traffic",
+        "verify you're human",
+        "verify you are human",
+        "подтвердите, что вы не робот",
+        "подтвердите, что вы человек",
+        "необычный трафик",
+        "lalu lintas tidak biasa",
+        "aktivitas tidak biasa",
+        "verifikasi bahwa anda manusia",
+    )
+    return (
+        "/sorry/" in url.lower()
+        or "captcha-form" in lower
+        or ("iframe" in lower and "recaptcha" in lower)
+        or "g-recaptcha" in lower
+        or any(marker in lower for marker in markers)
+    )
 
 
 def _google_intervention_status(url: str, html: str) -> str | None:
@@ -231,9 +246,21 @@ def _google_intervention_status(url: str, html: str) -> str | None:
     parsed = urlparse(url)
     host = (parsed.hostname or "").lower()
     path = parsed.path.lower()
-    if host == "accounts.google.com" or "servicelogin" in path:
+    if (
+        host == "accounts.google.com"
+        or "servicelogin" in path
+        or path.startswith("/signin")
+        or ('type="email"' in html.lower() and 'type="password"' in html.lower())
+    ):
         return "google_sign_in_required"
-    if host == "consent.google.com" or path.startswith("/consent"):
+    lower = html.lower()
+    if (
+        host == "consent.google.com"
+        or path.startswith("/consent")
+        or "before you continue to google" in lower
+        or "прежде чем продолжить" in lower
+        or "sebelum melanjutkan" in lower
+    ):
         return "google_consent_required"
     return None
 
@@ -316,16 +343,15 @@ async def _search_google_async(query: str, max_results: int, timeout: float,
             try:
                 await page.goto(search_url, wait_until="domcontentloaded",
                                 timeout=max(1000, int((page_deadline-time.monotonic())*1000)))
-                reported_interventions = set()
-                intervention_cleared_reported = False
+                current_intervention = None
                 while True:
                     html = await page.content()
                     intervention = _google_intervention_status(page.url, html)
                     if intervention:
                         if captcha_deadline is None:
                             captcha_deadline = time.monotonic() + max(1.0, captcha_timeout)
-                        if intervention not in reported_interventions:
-                            reported_interventions.add(intervention)
+                        if intervention != current_intervention:
+                            current_intervention = intervention
                             await page.bring_to_front()
                             messages = {
                                 "captcha_required": (
@@ -355,8 +381,9 @@ async def _search_google_async(query: str, max_results: int, timeout: float,
                             pass
                         continue
 
-                    if reported_interventions and not intervention_cleared_reported:
-                        intervention_cleared_reported = True
+                    if current_intervention is not None:
+                        current_intervention = None
+                        captcha_deadline = None
                         # The original navigation deadline may have elapsed while
                         # the user was completing CAPTCHA/sign-in/consent.
                         page_deadline = time.monotonic() + max(5.0, timeout)
