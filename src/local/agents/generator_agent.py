@@ -169,6 +169,16 @@ class GeneratorAgent(BaseAgent):
             answer, thinking, tool_call_log, prompt_tokens = self._generate(
                 messages, correlation_id, session_id, query_id, model=active_model, tool_schemas=tool_schemas, user_id=user_id
             )
+            generation_error = not bool((answer or "").strip())
+            if generation_error:
+                answer = (
+                    f"[error: Model did not produce a final answer after "
+                    f"{self._max_tool_iters} tool iterations.]"
+                )
+                if messages and messages[-1].get("role") == "assistant" and not messages[-1].get("tool_calls"):
+                    messages[-1]["content"] = answer
+                else:
+                    messages.append(make_assistant_msg(answer, None, None))
         except Exception as exc:
             logger.error("GeneratorAgent: generation failed: %s", exc, exc_info=True)
             # Keep the user's prompt and any text already streamed to the UI.
@@ -223,6 +233,7 @@ class GeneratorAgent(BaseAgent):
                 query_id=query_id, prompt_tokens=prompt_tokens, model=active_model,
                 capsules=capsules, candidates=candidates,
                 pinned_facts=msg.pinned_facts if not native else [],
+                error=generation_error,
                 user_id=user_id,
             ),
             sender_id=self.id, correlation_id=correlation_id, session_id=session_id or "", user_id=user_id,
