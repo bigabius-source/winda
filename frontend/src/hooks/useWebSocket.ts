@@ -47,6 +47,7 @@ export function useWebSocket(url: string): UseWebSocketResult {
       socketRef.current = ws;
 
       ws.onopen = () => {
+        if (intentionallyClosed || socketRef.current !== ws) return;
         reconnectAttemptsRef.current = 0;
         openSocketRef.current = ws;
         setReadyState("open");
@@ -75,6 +76,7 @@ export function useWebSocket(url: string): UseWebSocketResult {
       };
 
       ws.onmessage = (event: MessageEvent) => {
+        if (intentionallyClosed || socketRef.current !== ws) return;
         let parsed: unknown;
         try {
           parsed = JSON.parse(event.data as string);
