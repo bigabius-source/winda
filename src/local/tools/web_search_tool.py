@@ -94,6 +94,7 @@ class WebSearchTool(BaseTool):
                     query,
                     on_captcha=captcha_activity,
                     query_id=str(query_id or ""),
+                    cancel_event=self._active_cancel_event,
                 )
             if result.startswith("[error:"):
                 sources = []
@@ -106,7 +107,15 @@ class WebSearchTool(BaseTool):
         self._publish_activity("result", {"result": result[:200]}, correlation_id)
         self._publish_result(result, correlation_id, sources=sources)
 
-    def _search(self, query: str, on_captcha=None, query_id: str = "") -> str:
+    def _search(
+        self,
+        query: str,
+        on_captcha=None,
+        query_id: str = "",
+        cancel_event=None,
+    ) -> str:
+        if cancel_event is not None and cancel_event.is_set():
+            raise InterruptedError("web_search cancelled by the client.")
         if self._provider == "mock":
             return self._mock_search(query)
         if self._provider in ("noapi_google", "google", "google_browser"):
@@ -117,16 +126,32 @@ class WebSearchTool(BaseTool):
             # untracked Google request.
             if not query_id:
                 logger.warning("web_search: missing query_id; using SearXNG to preserve Google budget")
-                return self._searxng_search(query)
+                result = self._searxng_search(query)
+                if cancel_event is not None and cancel_event.is_set():
+                    raise InterruptedError("web_search cancelled by the client.")
+                return result
             use_google = self._claim_google_slot(query_id)
             if not use_google:
                 logger.info("web_search: Google search budget used for query_id=%s; using SearXNG", query_id)
-                return self._searxng_search(query)
+                result = self._searxng_search(query)
+                if cancel_event is not None and cancel_event.is_set():
+                    raise InterruptedError("web_search cancelled by the client.")
+                return result
             try:
                 from local.tools.google_search import google_search
-                return google_search(query, self._max_results, self._timeout,
-                                     self._captcha_timeout, on_captcha)
+                return google_search(
+                    query,
+                    self._max_results,
+                    self._timeout,
+                    self._captcha_timeout,
+                    on_captcha,
+                    cancel_event=cancel_event,
+                )
+            except InterruptedError:
+                raise
             except Exception as google_exc:
+                if cancel_event is not None and cancel_event.is_set():
+                    raise InterruptedError("web_search cancelled by the client.") from google_exc
                 if on_captcha and "manual verification" in str(google_exc).lower():
                     on_captcha({
                         "status": "captcha_timeout",
@@ -134,14 +159,23 @@ class WebSearchTool(BaseTool):
                     })
                 logger.warning("Google search failed; trying SearXNG fallback: %s", google_exc)
                 try:
+                    if cancel_event is not None and cancel_event.is_set():
+                        raise InterruptedError("web_search cancelled by the client.")
                     fallback = self._searxng_search(query)
+                    if cancel_event is not None and cancel_event.is_set():
+                        raise InterruptedError("web_search cancelled by the client.")
+                except InterruptedError:
+                    raise
                 except Exception as fallback_exc:
                     raise RuntimeError(
                         f"Google search failed ({google_exc}); SearXNG fallback also failed ({fallback_exc})"
                     ) from fallback_exc
                 return f"[Search fallback: Google failed ({google_exc}); results from SearXNG]\n" + fallback
         if self._provider == "searxng":
-            return self._searxng_search(query)
+            result = self._searxng_search(query)
+            if cancel_event is not None and cancel_event.is_set():
+                raise InterruptedError("web_search cancelled by the client.")
+            return result
         raise ValueError(f"Unknown search provider: {self._provider!r}")
 
     @staticmethod

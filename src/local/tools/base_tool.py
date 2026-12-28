@@ -268,15 +268,15 @@ class BaseTool(Participant):
                     logger.exception("%s: failed to refresh tool schema: %s", self.id, exc)
             elif envelope.subject == self._request_subject:
                 cid = envelope.correlation_id or ""
-                self._active_query_id = str(
-                    envelope.payload.get("query_id")
-                    or envelope.metadata.get("query_id", "")
-                )
-                self._active_session_id = str(
-                    envelope.payload.get("session_id")
-                    or envelope.metadata.get("session_id", "")
-                )
                 with self._cancel_lock:
+                    self._active_query_id = str(
+                        envelope.payload.get("query_id")
+                        or envelope.metadata.get("query_id", "")
+                    )
+                    self._active_session_id = str(
+                        envelope.payload.get("session_id")
+                        or envelope.metadata.get("session_id", "")
+                    )
                     self._active_tool_call_id = cid
                     self._active_cancel_event = threading.Event()
                     if cid in self._pending_cancelled:
@@ -298,9 +298,9 @@ class BaseTool(Participant):
                         logger.exception("%s: failed to publish error result", self.__class__.__name__)
                     self._do_transition("ERROR", error=str(exc), correlation_id=cid)
                 finally:
-                    self._active_query_id = ""
-                    self._active_session_id = ""
                     with self._cancel_lock:
+                        self._active_query_id = ""
+                        self._active_session_id = ""
                         self._active_tool_call_id = ""
                         self._active_cancel_event = threading.Event()
             else:

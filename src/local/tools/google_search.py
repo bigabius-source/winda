@@ -522,14 +522,22 @@ async def _bring_browser_to_front(page, browser) -> None:
         logger.debug("Could not bring the Google page to the front", exc_info=True)
 
 
+def _raise_if_cancelled(cancel_event) -> None:
+    if cancel_event is not None and cancel_event.is_set():
+        raise InterruptedError("Google search cancelled by the client.")
+
+
 async def _search_google_async(query: str, max_results: int, timeout: float,
-                               captcha_timeout: float = 300, on_captcha=None) -> str:
+                               captcha_timeout: float = 300, on_captcha=None,
+                               cancel_event=None) -> str:
+    _raise_if_cancelled(cancel_event)
     try:
         from playwright.async_api import async_playwright
     except ImportError as exc:
         raise RuntimeError("Google Search requires the Playwright Python package.") from exc
 
     endpoint = await asyncio.to_thread(_browser_endpoint)
+    _raise_if_cancelled(cancel_event)
     params = urlencode({"q": query, "num": max(10, max_results + 5), "hl": "en"})
     search_url = f"https://www.google.com/search?{params}"
     page_deadline = time.monotonic() + max(5.0, timeout)
@@ -537,10 +545,12 @@ async def _search_google_async(query: str, max_results: int, timeout: float,
     async with async_playwright() as playwright:
         browser = await playwright.chromium.connect_over_cdp(endpoint, timeout=10000)
         try:
+            _raise_if_cancelled(cancel_event)
             context = browser.contexts[0] if browser.contexts else await browser.new_context()
             page = await context.new_page()
             try:
                 current_intervention = None
+                _raise_if_cancelled(cancel_event)
                 try:
                     await page.goto(
                         search_url,
@@ -556,7 +566,9 @@ async def _search_google_async(query: str, max_results: int, timeout: float,
                         raise navigation_error
                     if not _google_intervention_status(page.url, initial_html):
                         raise navigation_error
+                _raise_if_cancelled(cancel_event)
                 while True:
+                    _raise_if_cancelled(cancel_event)
                     html = await page.content()
                     intervention = _google_intervention_status(page.url, html)
                     if intervention:
@@ -581,12 +593,14 @@ async def _search_google_async(query: str, max_results: int, timeout: float,
                             }
                             if on_captcha:
                                 on_captcha({"status": intervention, "message": messages[intervention]})
+                        _raise_if_cancelled(cancel_event)
                         if time.monotonic() >= captcha_deadline:
                             raise TimeoutError(
                                 "Google's manual verification or sign-in was not completed before "
                                 "manual_captcha_timeout expired."
                             )
                         await asyncio.sleep(1)
+                        _raise_if_cancelled(cancel_event)
                         try:
                             await page.wait_for_load_state("domcontentloaded", timeout=1500)
                         except Exception:
@@ -604,12 +618,14 @@ async def _search_google_async(query: str, max_results: int, timeout: float,
                                 "status": "search_resuming",
                                 "message": "Google verification is complete. Winda is resuming the search.",
                             })
+                    _raise_if_cancelled(cancel_event)
                     if await page.locator("#search").count():
                         break
                     if time.monotonic() >= page_deadline:
                         raise TimeoutError("Google did not load a searchable results page.")
                     await asyncio.sleep(0.5)
 
+                _raise_if_cancelled(cancel_event)
                 raw = await page.evaluate("""(limit) => {
                     const out = [];
                     const seen = new Set();
@@ -648,15 +664,18 @@ async def _search_google_async(query: str, max_results: int, timeout: float,
                     }
                     return out;
                 }""", max_results)
+                _raise_if_cancelled(cancel_event)
                 results = _parse_results_payload(raw, max_results)
                 if not results:
                     raise RuntimeError(
                         "Google results page loaded, but no organic results could be parsed "
                         "(parse_drift). The page was not treated as an empty search."
                     )
+                _raise_if_cancelled(cancel_event)
                 resolved = await asyncio.gather(*[
                     _resolve_google_redirect(item["url"], context) for item in results
                 ])
+                _raise_if_cancelled(cancel_event)
                 for item, url in zip(results, resolved):
                     item["url"] = url
                 _require_resolved_google_redirects(results)
@@ -675,13 +694,14 @@ async def _search_google_async(query: str, max_results: int, timeout: float,
 
 
 def google_search(query: str, max_results: int = 5, timeout: float = 30,
-                  captcha_timeout: float = 300, on_captcha=None) -> str:
+                  captcha_timeout: float = 300, on_captcha=None, cancel_event=None) -> str:
     """Search Google; pause for manual CAPTCHA completion when needed."""
     query = query.strip()
     if not query:
         return "Search query is empty."
+    _raise_if_cancelled(cancel_event)
     args = (query, max(1, min(int(max_results), 10)), float(timeout),
-            float(captcha_timeout), on_captcha)
+            float(captcha_timeout), on_captcha, cancel_event)
     with _SEARCH_LOCK:
         try:
             asyncio.get_running_loop()

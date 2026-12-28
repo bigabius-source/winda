@@ -1,5 +1,6 @@
 """Unit tests for WebSearchTool — no live bus or SearXNG required."""
 
+from threading import Event
 from unittest.mock import MagicMock, patch
 import pytest
 
@@ -189,6 +190,7 @@ class TestHandleRequest:
         }), patch.object(tool, "_search", return_value="results") as search:
             tool._handle_request(envelope)
         assert search.call_args.kwargs["query_id"] == "parent-query-id"
+        assert search.call_args.kwargs["cancel_event"] is tool._active_cancel_event
 
     def test_google_budget_applies_through_handle_request(self):
         tool = _make_tool(provider="noapi_google")
@@ -337,7 +339,7 @@ class TestGoogleProvider:
             return_value="Google results",
         ) as google_search:
             result = tool._search("latest Ollama release", query_id="query-1")
-        google_search.assert_called_once_with("latest Ollama release", 3, 5, 300, None)
+        google_search.assert_called_once_with("latest Ollama release", 3, 5, 300, None, cancel_event=None)
         assert result == "Google results"
 
     def test_missing_query_id_uses_searxng_instead_of_unlimited_google(self):
@@ -356,7 +358,7 @@ class TestGoogleProvider:
             return_value="Google results",
         ) as google_search:
             result = tool._search("test", query_id="query-1")
-        google_search.assert_called_once_with("test", 3, 5, 300, None)
+        google_search.assert_called_once_with("test", 3, 5, 300, None, cancel_event=None)
         assert result == "Google results"
 
 
@@ -408,3 +410,35 @@ class TestGoogleFirstFallback:
             with patch.object(tool, "_searxng_search", side_effect=RuntimeError("SearXNG down")):
                 with pytest.raises(RuntimeError, match="SearXNG fallback also failed"):
                     tool._search("query", query_id="request-1")
+
+
+
+def test_search_passes_cancellation_event_to_google():
+    tool = _make_tool(provider="noapi_google")
+    cancel_event = Event()
+    with patch(
+        "local.tools.google_search.google_search",
+        return_value="Google result",
+    ) as google:
+        result = tool._search(
+            "query",
+            query_id="parent-query",
+            cancel_event=cancel_event,
+        )
+
+    assert result == "Google result"
+    assert google.call_args.kwargs["cancel_event"] is cancel_event
+
+
+def test_search_does_not_start_google_after_cancellation():
+    tool = _make_tool(provider="noapi_google")
+    cancel_event = Event()
+    cancel_event.set()
+    with patch("local.tools.google_search.google_search") as google:
+        with pytest.raises(InterruptedError, match="cancelled by the client"):
+            tool._search(
+                "query",
+                query_id="parent-query",
+                cancel_event=cancel_event,
+            )
+    google.assert_not_called()

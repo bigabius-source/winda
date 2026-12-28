@@ -1,6 +1,7 @@
 """Tests for the visible CDP Google Search adapter."""
 from unittest.mock import AsyncMock, patch
 import asyncio
+import threading
 import pytest
 import json
 from types import SimpleNamespace
@@ -31,7 +32,7 @@ def test_search_result_count_has_minimum_one():
                new_callable=AsyncMock, return_value="Google results") as search:
         result = google_search("ollama", max_results=0)
     assert result == "Google results"
-    search.assert_awaited_once_with("ollama", 1, 30.0, 300.0, None)
+    search.assert_awaited_once_with("ollama", 1, 30.0, 300.0, None, None)
 
 
 def test_detects_google_captcha_page():
@@ -518,3 +519,79 @@ def test_google_search_accepts_direct_links_after_redirect_resolution():
         {"title": "Direct result", "url": "https://example.com/article"},
         {"title": "Google homepage", "url": "https://www.google.com/search?q=winda"},
     ])
+
+
+
+def test_google_search_checks_cancellation_before_starting_browser():
+    cancel_event = threading.Event()
+    cancel_event.set()
+    with patch("local.tools.google_search._browser_endpoint") as browser:
+        with pytest.raises(InterruptedError, match="cancelled by the client"):
+            asyncio.run(
+                google_search_module._search_google_async(
+                    "query", 3, 10, cancel_event=cancel_event
+                )
+            )
+    browser.assert_not_called()
+
+
+def test_google_search_stops_waiting_for_captcha_when_cancelled():
+    from types import SimpleNamespace
+
+    cancel_event = threading.Event()
+    events = []
+
+    class FakePage:
+        url = "https://www.google.com/sorry/index"
+
+        async def goto(self, *args, **kwargs):
+            return None
+
+        async def content(self):
+            return "<form id='captcha-form'></form>"
+
+        async def bring_to_front(self):
+            return None
+
+        async def close(self):
+            return None
+
+    page = FakePage()
+
+    class FakeContext:
+        async def new_page(self):
+            return page
+
+    class FakeBrowser:
+        contexts = [FakeContext()]
+
+        async def close(self):
+            return None
+
+    class FakeChromium:
+        async def connect_over_cdp(self, *args, **kwargs):
+            return FakeBrowser()
+
+    class FakePlaywrightContext:
+        async def __aenter__(self):
+            return SimpleNamespace(chromium=FakeChromium())
+
+        async def __aexit__(self, *args):
+            return None
+
+    def on_captcha(event):
+        events.append(event)
+        cancel_event.set()
+
+    with patch("playwright.async_api.async_playwright", return_value=FakePlaywrightContext()), \
+         patch("local.tools.google_search._browser_endpoint", return_value="http://127.0.0.1:9222"), \
+         patch("local.tools.google_search._bring_browser_to_front", new=AsyncMock()):
+        with pytest.raises(InterruptedError, match="cancelled by the client"):
+            asyncio.run(
+                google_search_module._search_google_async(
+                    "query", 3, 10, 30, on_captcha=on_captcha,
+                    cancel_event=cancel_event,
+                )
+            )
+
+    assert [event["status"] for event in events] == ["captcha_required"]
