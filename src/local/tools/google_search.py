@@ -2,8 +2,9 @@
 
 The browser is started as a normal desktop process with a dedicated Winda
 profile and controlled over loopback CDP. CAPTCHA challenges are never solved
-automatically: the browser is brought to the foreground and the same search
-waits for the user to complete the challenge.
+automatically: Winda attempts to restore the browser window and focus its tab,
+but the desktop OS may prevent foreground activation; the same search waits for
+the user to complete the challenge.
 """
 from __future__ import annotations
 
@@ -384,7 +385,10 @@ async def _resolve_google_redirect(url: str, browser_context=None) -> str:
 
 
 async def _bring_browser_to_front(page, browser) -> None:
-    """Restore a minimized Chromium window, then foreground the active search tab."""
+    """Restore a minimized Chromium window and request focus for its active search tab.
+
+    The desktop OS may deny foreground activation even when CDP succeeds.
+    """
     try:
         cdp = await browser.new_browser_cdp_session()
         targets = await cdp.send("Target.getTargets")
