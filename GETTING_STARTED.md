@@ -4,6 +4,12 @@
 
 ---
 
+**Release note:** the PyPI package is still at `0.3.7`; this branch prepares
+`0.3.8`. Until the new wheel is published, `pipx install local2` installs the
+older release. The updated source and packaged frontend are being verified in CI.
+
+---
+
 ## Quick start (macOS)
 
 ```bash
