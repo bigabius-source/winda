@@ -20,6 +20,13 @@ def _make_agent(llm_response: str = "") -> tuple[CriticAgent, MagicMock]:
     return agent, mock_llm
 
 
+def test_model_override_is_passed_to_ollama_backend():
+    with patch("local.agents.critic_agent.make_participant_bus", return_value=(MagicMock(), MagicMock())), \
+         patch("local.agents.critic_agent.OllamaBackend") as backend:
+        CriticAgent(model="qwen3:0.6b")
+    assert backend.call_args.kwargs["model"] == "qwen3:0.6b"
+
+
 # ------------------------------------------------------------------
 # State machine
 # ------------------------------------------------------------------
