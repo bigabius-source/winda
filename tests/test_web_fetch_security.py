@@ -28,3 +28,51 @@ def test_accepts_public_https_hostname(monkeypatch):
     )
     parsed = _validate_url("https://example.com/path")
     assert parsed.hostname == "example.com"
+    assert parsed.addresses == ("93.184.216.34",)
+
+
+
+def test_dns_answers_are_pinned_and_not_resolved_again(monkeypatch):
+    import socket
+    from local.tools.web_fetch_tool import _PinnedNetworkBackend
+
+    calls = []
+    monkeypatch.setattr(
+        socket, "getaddrinfo",
+        lambda host, *args, **kwargs: (
+            calls.append(host)
+            or [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443))]
+        ),
+    )
+    validated = _validate_url("https://example.com/")
+    connected = []
+
+    class FakeBackend:
+        def connect_tcp(self, host, port, **kwargs):
+            connected.append((host, port))
+            return "connected"
+
+        def connect_unix_socket(self, *args, **kwargs):
+            raise AssertionError("unix sockets are not used for web_fetch")
+
+        def sleep(self, seconds):
+            return None
+
+    backend = _PinnedNetworkBackend({"example.com": validated.addresses})
+    backend._backend = FakeBackend()
+    assert backend.connect_tcp("example.com", 443) == "connected"
+    assert connected == [("93.184.216.34", 443)]
+    assert calls == ["example.com"]
+
+
+def test_rejects_mixed_public_and_private_dns_answers(monkeypatch):
+    import socket
+    monkeypatch.setattr(
+        socket, "getaddrinfo",
+        lambda *args, **kwargs: [
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("93.184.216.34", 443)),
+            (socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443)),
+        ],
+    )
+    with pytest.raises(ValueError, match="Private, loopback"):
+        _validate_url("https://rebind.example/")
