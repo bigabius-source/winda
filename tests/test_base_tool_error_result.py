@@ -4,6 +4,11 @@ from unittest.mock import MagicMock, patch
 import pytest
 
 from local.protocol.envelope import MessageEnvelope
+from local.protocol.subjects import (
+    LIBRARY_COLLECTION_CREATED,
+    TOOL_CALL_SEARCH_DOCUMENTS,
+)
+from local.tools.search_library_tool import SearchLibraryTool
 from local.tools.web_search_tool import WebSearchTool
 
 
@@ -46,3 +51,39 @@ def test_handler_exception_publishes_correlated_tool_error_result():
     assert result.correlation_id == "tool-call-id"
     assert result.result.startswith("[error: web_search failed:")
     assert result_call.kwargs.get("metadata") == {"query_id": "parent-query", "session_id": "session-1"}
+
+
+def test_extra_event_handler_exception_does_not_stop_tool_loop():
+    with patch("local.tools.base_tool.make_participant_bus") as make_bus:
+        publisher, subscriber = MagicMock(), MagicMock()
+        make_bus.return_value = (publisher, subscriber)
+        tool = SearchLibraryTool(document_service=MagicMock())
+        tool._pub, tool._sub = publisher, subscriber
+
+    extra_event = MessageEnvelope.create(
+        message_type="library_collection_created",
+        subject=LIBRARY_COLLECTION_CREATED,
+        sender_id="document_service",
+        payload={"collection": "new"},
+    )
+    request = MessageEnvelope.create(
+        message_type="tool_request",
+        subject=TOOL_CALL_SEARCH_DOCUMENTS,
+        sender_id="generator",
+        payload={"args": {"query": "find something"}, "query_id": "parent-query"},
+        correlation_id="tool-call-id",
+    )
+    subscriber.receive.side_effect = [extra_event, request, KeyboardInterrupt()]
+
+    with patch.object(
+        tool,
+        "_announce_schema",
+        side_effect=[None, RuntimeError("schema refresh failed")],
+    ):
+        with patch("local.config_loader.ConfigManager.invalidate"):
+            with patch.object(tool, "_handle_request") as handle_request:
+                with pytest.raises(KeyboardInterrupt):
+                    tool.run()
+
+    handle_request.assert_called_once_with(request)
+

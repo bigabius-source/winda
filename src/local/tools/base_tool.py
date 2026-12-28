@@ -214,4 +214,11 @@ class BaseTool(Participant):
                     self._active_query_id = ""
                     self._active_session_id = ""
             else:
-                self._handle_extra(envelope)
+                try:
+                    self._handle_extra(envelope)
+                except Exception:
+                    logger.exception(
+                        "%s: extra-event handler failed for %s",
+                        self.__class__.__name__,
+                        envelope.subject,
+                    )
