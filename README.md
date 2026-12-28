@@ -1,6 +1,6 @@
 # LoCAL2
 
-Privacy-first local AI assistant. Gemma 4 runs entirely on-device via [Ollama](https://ollama.com) — no queries, documents, or memory ever leave the machine.
+Privacy-first local AI assistant. Gemma 4 runs on-device via [Ollama](https://ollama.com), and conversation history and memory stay local. When you use web search or fetch, the search query goes to the configured search provider (Google or local SearXNG) and requested URLs are fetched from their hosts.
 
 Gemma is the orchestrator. It receives the raw user query and the full conversation history, then decides natively whether to search the web, recall episodic memory, fetch a URL, consult the document library, or answer directly. LoCAL2 provides the tools, memory infrastructure, quality-scoring loop, and observability layer — not the orchestration.
 
@@ -81,7 +81,7 @@ What was removed from v1: GatewayAgent, AnalystAgent, SynthesizerAgent, task DAG
 
 | Participant | Type | Triggered by | Publishes to |
 |---|---|---|---|
-| **GeneratorAgent** | `*Agent` (LLM) | `query.received` | `response.generation`, `answer.dialog`, `agent.transition` |
+| **GeneratorAgent** | `*Agent` (LLM) | `memory.context` | `response.generation`, `answer.dialog`, `agent.transition` |
 | **CriticAgent** | `*Agent` (LLM) | `response.generation` | `critique.result`, `agent.transition` |
 | **MemoryAgent** | `*Agent` (LLM) | `query.received`, `response.generation`, `critique.result` | `memory.context`, `agent.transition` |
 | **ToolDispatcher** | Synchronous bridge | `tool.call.*` (via GeneratorAgent) | `tool.result.*` (back to GeneratorAgent) |
