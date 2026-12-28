@@ -312,6 +312,9 @@ class ConversationService:
         self._sessions.pop(session_id, None)
         self._revisions.pop(session_id, None)
         self._biscuits.pop(session_id, None)
+        operation_lock = self._operation_locks.get(session_id)
+        if operation_lock is None or not operation_lock.locked():
+            self._operation_locks.pop(session_id, None)
         self._save()
 
     @_synchronized
