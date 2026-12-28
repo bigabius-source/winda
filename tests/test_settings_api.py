@@ -36,3 +36,32 @@ def test_settings_api_rejects_unknown_section():
 
     with pytest.raises(ValueError):
         settings_api.write_section("../secrets", {"x": 1})
+
+
+
+def test_settings_api_deep_merges_nested_partial_updates(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCAL2_DATA_DIR", str(tmp_path / "user-data"))
+    monkeypatch.setattr("local.config_loader._repo_root", lambda: tmp_path / "no-repo")
+    monkeypatch.setattr(
+        settings_api,
+        "get_config",
+        lambda _name: {"nested": {"keep": True, "change": 1}},
+    )
+    ConfigManager.invalidate()
+
+    settings_api.write_section("generator", {"nested": {"change": 2}})
+
+    saved = tmp_path / "user-data" / "config" / "generator.yaml"
+    import yaml
+    assert yaml.safe_load(saved.read_text(encoding="utf-8")) == {
+        "nested": {"keep": True, "change": 2},
+    }
+
+
+def test_settings_api_rejects_invalid_timeout_and_provider():
+    import pytest
+
+    with pytest.raises(ValueError, match="timeout"):
+        settings_api.write_section("web_search", {"timeout": 0})
+    with pytest.raises(ValueError, match="provider"):
+        settings_api.write_section("web_search", {"provider": "unknown"})
