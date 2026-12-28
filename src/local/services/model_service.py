@@ -132,12 +132,40 @@ class ModelService(BaseService):
             )
             return
 
+        # A turn starts at a user message and includes every assistant/tool
+        # message up to (but not including) the next user message. Never split
+        # an assistant tool_call from its tool result or final answer.
+        turn_starts = [
+            index for index, message in enumerate(history)
+            if message.get("role") == "user"
+        ]
+        if len(turn_starts) <= tail_turns:
+            self._pub.publish(
+                CompactionResult(
+                    session_id=session_id or "",
+                    error="not enough completed turns to compact while retaining the configured tail",
+                ),
+                sender_id=self.id,
+                correlation_id=corr_id,
+            )
+            return
+
+        tail_start = turn_starts[-tail_turns]
+        summary_history = history[:tail_start]
+        tail_messages = [dict(message) for message in history[tail_start:]]
+
         convo_text = []
-        for m in history:
-            role = m.get("role", "")
-            content = m.get("content") or ""
-            if role in ("user", "assistant") and content:
+        for message in summary_history:
+            role = message.get("role", "")
+            content = message.get("content") or ""
+            if role in ("user", "assistant", "tool") and content:
                 convo_text.append(f"{role.upper()}: {content}")
+            tool_calls = message.get("tool_calls") or []
+            for tool_call in tool_calls:
+                function = tool_call.get("function") or {}
+                name = function.get("name", "tool")
+                arguments = function.get("arguments") or {}
+                convo_text.append(f"ASSISTANT TOOL CALL: {name} {arguments}")
         summary_input = "\n\n".join(convo_text)
 
         compaction_system = cmp_cfg["system_prompt"].strip()
@@ -153,17 +181,8 @@ class ModelService(BaseService):
             options=options,
         )
         summary_text = (resp.message.content or "").strip()
-
-        tail_messages: list[dict] = []
-        pairs_collected = 0
-        i = len(history) - 1
-        while i >= 1 and pairs_collected < tail_turns:
-            if history[i].get("role") == "assistant" and history[i - 1].get("role") == "user":
-                tail_messages = history[i - 1: i + 1] + tail_messages
-                pairs_collected += 1
-                i -= 2
-            else:
-                i -= 1
+        if not summary_text:
+            raise RuntimeError("The model returned an empty compaction summary.")
 
         summary_prefix = cmp_cfg["summary_prefix"]
         new_messages = [{"role": "assistant", "content": f"{summary_prefix} {summary_text}"}] + tail_messages
