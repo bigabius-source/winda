@@ -159,6 +159,7 @@ def translate(envelope: MessageEnvelope) -> dict | None:
                 "status": status,
                 "message": payload.get("message", ""),
                 "query_id": envelope.metadata.get("query_id") or query_id,
+                "session_id": envelope.metadata.get("session_id", ""),
             }
         return None
 
