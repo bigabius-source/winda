@@ -85,7 +85,8 @@ def _cmd_setup(models_only: bool = False, config_only: bool = False) -> None:
                 print("        Make sure Ollama is installed: https://ollama.com/download")
 
     print("[setup] Done. Run 'local2' to start.")
-    print("        Google Search is the default for new configs; no Docker or API key is required.")
+    print("        The first Google search needs no Docker or API key.")
+    print("        To enable additional searches and automatic fallback, run 'local2 searxng up' (Docker Desktop required).")
     print(f"        Existing provider settings are preserved in {config_dir / 'web_search.yaml'}.")
 
 
