@@ -76,7 +76,7 @@ describe("search and compaction notifications", () => {
       message: "Complete CAPTCHA in the visible browser.",
       query_id: "query-1",
     });
-    expect(next.toast).toBe("Complete CAPTCHA in the visible browser.");
+    expect(next.toast).toBe("⟳ Complete CAPTCHA in the visible browser.");
   });
 
   it("updates token count and reports a successful compaction", () => {
