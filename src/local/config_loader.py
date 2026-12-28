@@ -90,7 +90,7 @@ class ConfigManager:
         elif name == "generator":
             if config.get("num_ctx") == 131072:
                 config["num_ctx"] = 16384
-            if config.get("post_tool_think_prefill") == "<|channel>thought\\n":
+            if str(config.get("post_tool_think_prefill") or "").startswith("<|channel>thought"):
                 config.pop("post_tool_think_prefill", None)
 
         cls._configs[name] = config
