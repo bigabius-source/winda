@@ -358,7 +358,15 @@ class MemoryService:
         self._collection.delete(ids=[engram_id])
         logger.debug("MemoryService: deleted engram %s", engram_id)
 
-    def update_engram_score(self, query_id: str, score: int, feedback: str = "", rubric_name: str = "", rubric_text: str = "") -> None:
+    def update_engram_score(
+        self,
+        query_id: str,
+        score: int,
+        feedback: str = "",
+        rubric_name: str = "",
+        rubric_text: str = "",
+        queue_if_missing: bool = True,
+    ) -> None:
         """Merge critic metadata into an existing engram.
 
         Reads the existing metadata first to avoid wiping ``type``,
@@ -370,6 +378,7 @@ class MemoryService:
             score: Absolute critic score (1–5).
             feedback: Prometheus natural language feedback.
             rubric_name: Rubric used (realistic/style/clarity).
+            queue_if_missing: Keep early annotations only when an episodic write may follow.
         """
         with self._annotation_lock:
             result = self._collection.get(ids=[query_id])
@@ -381,8 +390,9 @@ class MemoryService:
             if rubric_text:
                 fields["critic_rubric_text"] = rubric_text
             if not result.get("ids"):
-                self._pending_annotations.setdefault(query_id, {}).update(fields)
-                logger.info("MemoryService: queued early critic score for engram %s", query_id)
+                if queue_if_missing:
+                    self._pending_annotations.setdefault(query_id, {}).update(fields)
+                    logger.info("MemoryService: queued early critic score for engram %s", query_id)
                 return
             existing_meta = (result.get("metadatas") or [{}])[0]
             merged = {**existing_meta, **fields}

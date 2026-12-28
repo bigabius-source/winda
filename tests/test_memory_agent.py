@@ -172,7 +172,21 @@ class TestHandleCritique:
     def test_calls_update_engram_score_with_correct_args(self):
         agent, mock_memory, _ = _make_agent()
         agent._handle_critique(_make_critique_envelope("qid-42", score=4))
-        mock_memory.update_engram_score.assert_called_once_with("qid-42", 4, "Good answer.", rubric_name="", rubric_text="")
+        mock_memory.update_engram_score.assert_called_once_with(
+            "qid-42", 4, "Good answer.", rubric_name="", rubric_text="",
+            queue_if_missing=agent._write_enabled,
+        )
+
+    def test_does_not_queue_missing_score_when_episodic_writes_are_disabled(self):
+        agent, mock_memory, _ = _make_agent()
+        agent._write_enabled = False
+
+        agent._handle_critique(_make_critique_envelope())
+
+        mock_memory.update_engram_score.assert_called_once_with(
+            "qid-1", 4, "Good answer.", rubric_name="", rubric_text="",
+            queue_if_missing=False,
+        )
 
     def test_skips_when_score_is_none(self):
         agent, mock_memory, _ = _make_agent()

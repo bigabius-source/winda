@@ -234,7 +234,14 @@ class MemoryAgent(BaseAgent):
             return
 
         try:
-            self._memory.update_engram_score(query_id, score, feedback, rubric_name=msg.rubric_name, rubric_text=msg.rubric_text)
+            self._memory.update_engram_score(
+                query_id,
+                score,
+                feedback,
+                rubric_name=msg.rubric_name,
+                rubric_text=msg.rubric_text,
+                queue_if_missing=self._write_enabled,
+            )
             logger.info("MemoryAgent: scored engram %s → %d (%s)", query_id, score, msg.rubric_name or "realistic")
         except Exception as exc:
             logger.error("MemoryAgent: update_engram_score failed: %s", exc)

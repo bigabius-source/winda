@@ -425,6 +425,16 @@ class TestUpdateEngramScore:
         svc.update_engram_score("missing-id", 3)
         col.update.assert_not_called()
 
+    def test_does_not_queue_missing_score_when_disabled(self):
+        col = MagicMock()
+        svc = _make_service(col)
+        col.get.return_value = {"ids": [], "metadatas": []}
+
+        svc.update_engram_score("missing-id", 3, queue_if_missing=False)
+
+        col.update.assert_not_called()
+        assert "missing-id" not in svc._pending_annotations
+
     def test_skips_update_when_get_returns_no_ids_key(self):
         col = MagicMock()
         col.get.return_value = {}
