@@ -169,6 +169,7 @@ class MemoryAgent(BaseAgent):
             if session_id:
                 classification["session_id"] = session_id
             classification["user_id"] = msg.user_id or "default"
+            classification["query_id"] = query_id
             if thinking:
                 classification["thinking"] = thinking
             summary = self._summarize(query, answer)
