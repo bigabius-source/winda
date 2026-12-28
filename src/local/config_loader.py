@@ -2,10 +2,16 @@
 
 from __future__ import annotations
 
+import logging
+import os
+import tempfile
 from pathlib import Path
 from typing import Any
 
 import yaml
+
+
+logger = logging.getLogger(__name__)
 
 
 def _repo_root() -> Path:
@@ -75,8 +81,15 @@ class ConfigManager:
                     layer = yaml.safe_load(f) or {}
             except FileNotFoundError:
                 continue
+            except (OSError, yaml.YAMLError) as exc:
+                logger.warning("Ignoring unreadable config %s; falling back to lower-priority settings: %s", path, exc)
+                continue
+            if layer is None:
+                layer = {}
             if isinstance(layer, dict):
                 config = _deep_merge(config, layer)
+            else:
+                logger.warning("Ignoring config %s: expected a YAML mapping, got %s", path, type(layer).__name__)
 
         # Migrate known broken defaults in memory only. User config files are
         # never rewritten, and unrelated custom settings remain untouched.
@@ -112,8 +125,33 @@ class ConfigManager:
         config_dir = get_data_dir() / "config"
         config_dir.mkdir(parents=True, exist_ok=True)
         config_path = config_dir / f"{name}.yaml"
-        with config_path.open("w", encoding="utf-8") as f:
-            yaml.dump(dict(config), f, allow_unicode=True, default_flow_style=False, sort_keys=False)
+        temp_path = None
+        try:
+            with tempfile.NamedTemporaryFile(
+                "w",
+                encoding="utf-8",
+                dir=config_dir,
+                prefix=f".{name}.",
+                suffix=".tmp",
+                delete=False,
+            ) as f:
+                temp_path = Path(f.name)
+                yaml.safe_dump(
+                    dict(config),
+                    f,
+                    allow_unicode=True,
+                    default_flow_style=False,
+                    sort_keys=False,
+                )
+                f.flush()
+                os.fsync(f.fileno())
+            os.replace(temp_path, config_path)
+        finally:
+            if temp_path is not None:
+                try:
+                    temp_path.unlink(missing_ok=True)
+                except OSError:
+                    logger.warning("Could not remove temporary config file %s", temp_path)
         cls._configs[name] = dict(config)
 
     @classmethod
