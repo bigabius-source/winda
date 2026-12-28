@@ -455,8 +455,16 @@ class GeneratorAgent(BaseAgent):
                     self._do_transition(GeneratorAction.TOOL_TIMEOUT)
                 else:
                     self._do_transition(GeneratorAction.TOOL_RESULT)
-                tool_call_log.append({"tool": call.name, "args": call.arguments, "result": str(result)})
-                messages.append(make_tool_result_msg(call.name, str(result)))
+                sources = getattr(self._tool_dispatcher, "_last_sources", [])
+                if not isinstance(sources, list):
+                    sources = []
+                tool_call_log.append({
+                    "tool": call.name,
+                    "args": call.arguments,
+                    "result": str(result),
+                    "sources": sources,
+                })
+                messages.append(make_tool_result_msg(call.name, str(result), sources=sources))
 
         answer = (raw_msg.get("content") or "").strip()
         thinking = accumulated_thinking.strip()
