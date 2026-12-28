@@ -36,7 +36,7 @@ class ZmqPublisher:
         else:
             self.socket.connect(address)
 
-    def publish(self, message: "Union[MessageEnvelope, BusMessage]", *, sender_id: str = "", correlation_id: str = "", session_id: str = "", user_id: str = "") -> None:
+    def publish(self, message: "Union[MessageEnvelope, BusMessage]", *, sender_id: str = "", correlation_id: str = "", session_id: str = "", user_id: str = "", metadata: dict | None = None) -> None:
         from local.protocol.messages import BusMessage
         if isinstance(message, BusMessage):
             envelope = message.to_envelope(
@@ -48,6 +48,8 @@ class ZmqPublisher:
                 envelope.metadata["user_id"] = user_id
         else:
             envelope = message
+        if metadata:
+            envelope.metadata.update(metadata)
         payload = [
             envelope.subject.encode(),
             json.dumps(asdict(envelope)).encode(),
