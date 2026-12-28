@@ -8,8 +8,9 @@ Spawned reactively when tool.schema arrives on the bus.
 """
 from __future__ import annotations
 
-import yaml
 from datetime import datetime
+
+import yaml
 
 try:
     from PySide6.QtCore import Qt
