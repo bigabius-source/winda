@@ -197,6 +197,11 @@ class ConversationService:
     # ------------------------------------------------------------------
 
     @_synchronized
+    def has_session(self, session_id: str | None) -> bool:
+        """Return whether a session exists without creating or touching it."""
+        return bool(session_id and session_id in self._sessions)
+
+    @_synchronized
     def get_history(self, session_id: str | None) -> list[dict]:
         """Return a copy of the messages array for session_id, or [] if unknown."""
         if not session_id:
