@@ -1,8 +1,10 @@
 """Tests for the visible CDP Google Search adapter."""
 from unittest.mock import AsyncMock, patch
+import asyncio
+from types import SimpleNamespace
 
 from local.tools.google_search import (
-    _google_intervention_status, _is_captcha, _parse_results_payload, google_search,
+    _google_intervention_status, _is_captcha, _parse_results_payload, _resolve_google_redirect, google_search,
 )
 
 
@@ -79,3 +81,23 @@ def test_normal_google_search_page_needs_no_manual_intervention():
         "https://www.google.com/search?q=winda",
         "<html><div id='search'></div></html>",
     ) is None
+
+
+
+def test_google_redirect_is_resolved_without_following_external_destination():
+    class RequestContext:
+        def __init__(self):
+            self.call = None
+
+        async def get(self, url, **kwargs):
+            self.call = (url, kwargs)
+            return SimpleNamespace(headers={"location": "https://example.com/real-page"})
+
+    request = RequestContext()
+    result = asyncio.run(_resolve_google_redirect(
+        "https://www.google.com/url?q=https%3A%2F%2Fexample.com%2Freal-page",
+        request,
+    ))
+    assert result == "https://example.com/real-page"
+    assert request.call[1]["max_redirects"] == 0
+    assert request.call[1]["timeout"] == 5000
