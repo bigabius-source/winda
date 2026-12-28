@@ -83,6 +83,23 @@ class ModelService(BaseService):
     # ------------------------------------------------------------------
 
     def _compact(self, envelope: MessageEnvelope) -> None:
+        """Run compaction and always report ordinary failures to the requester."""
+        session_id = envelope.payload.get("session_id") or ""
+        corr_id = envelope.correlation_id or str(uuid.uuid4())
+        try:
+            self._compact_impl(envelope)
+        except Exception as exc:
+            logger.exception("ModelService: compaction failed for session %s", session_id[:8])
+            self._pub.publish(
+                CompactionResult(
+                    session_id=session_id,
+                    error=f"compaction failed: {exc}",
+                ),
+                sender_id=self.id,
+                correlation_id=corr_id,
+            )
+
+    def _compact_impl(self, envelope: MessageEnvelope) -> None:
         """Summarise a session's history and replace it with summary + tail turns.
 
         Reads model and options fresh from config so that a model switch
@@ -92,11 +109,14 @@ class ModelService(BaseService):
         corr_id = envelope.correlation_id or str(uuid.uuid4())
 
         gen_cfg = get_config("generator") or {}
-        model: str = gen_cfg["model"]
+        model = gen_cfg.get("model") or (gen_cfg.get("models") or {}).get("default")
+        if not model:
+            raise ValueError("No generator model configured (expected model or models.default).")
         options = {
             "num_ctx": gen_cfg.get("num_ctx_max") or gen_cfg.get("num_ctx") or 131072,
-            "temperature": gen_cfg["temperature"],
+            "temperature": gen_cfg.get("temperature", 1.0),
         }
+        ollama_timeout = float(gen_cfg.get("ollama_timeout", 120))
         cmp_cfg = get_config("compaction") or {}
         tail_turns: int = cmp_cfg["tail_turns"]
 
@@ -121,7 +141,8 @@ class ModelService(BaseService):
 
         compaction_system = cmp_cfg["system_prompt"].strip()
 
-        resp = ollama.chat(
+        client = ollama.Client(timeout=ollama_timeout)
+        resp = client.chat(
             model=model,
             messages=[
                 {"role": "system", "content": compaction_system},
