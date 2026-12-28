@@ -196,7 +196,14 @@ class BaseTool(Participant):
                     self._handle_request(envelope)
                     self._do_transition("RESULT", correlation_id=cid)
                 except Exception as exc:
-                    logger.error("%s: handler error: %s", self.__class__.__name__, exc)
+                    logger.exception("%s: handler error", self.__class__.__name__)
+                    # Always complete the synchronous dispatcher contract. A state
+                    # transition alone is invisible to ToolDispatcher, which waits
+                    # exclusively for tool.result.*.
+                    try:
+                        self._publish_result(f"[error: {self.TOOL_NAME} failed: {exc}]", cid)
+                    except Exception:
+                        logger.exception("%s: failed to publish error result", self.__class__.__name__)
                     self._do_transition("ERROR", error=str(exc), correlation_id=cid)
                 finally:
                     self._active_query_id = ""
