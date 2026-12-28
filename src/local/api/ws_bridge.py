@@ -116,23 +116,25 @@ def translate(envelope: MessageEnvelope) -> dict | None:
 
     if subject.startswith(_TOOL_CALL_PREFIX):
         tool_name = subject[len(_TOOL_CALL_PREFIX):]
+        event_query_id = envelope.metadata.get("query_id") or query_id
         return {
             "type": "tool_start",
             "tool": tool_name,
             "args": payload.get("args", {}),
             "ts": envelope.timestamp_utc,
-            "query_id": query_id,
+            "query_id": event_query_id,
         }
 
     if subject.startswith(_TOOL_RESULT_PREFIX):
         tool_name = subject[len(_TOOL_RESULT_PREFIX):]
+        event_query_id = envelope.metadata.get("query_id") or query_id
         return {
             "type": "tool_result",
             "tool": tool_name,
             "result": payload.get("result", ""),
             "sources": payload.get("sources", []),
             "ts": envelope.timestamp_utc,
-            "query_id": query_id,
+            "query_id": event_query_id,
         }
 
     if subject == RESPONSE_GENERATION:
@@ -175,7 +177,7 @@ def translate(envelope: MessageEnvelope) -> dict | None:
             "action": payload.get("action", ""),
             "to": payload.get("to", ""),
             "error": payload.get("error", ""),
-            "query_id": query_id,
+            "query_id": envelope.metadata.get("query_id") or query_id,
         }
 
     if subject == LIBRARY_INGEST_COMPLETE:
