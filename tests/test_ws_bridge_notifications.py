@@ -21,8 +21,10 @@ def test_google_captcha_intervention_is_forwarded_with_parent_query_id():
         {
             "tool": "web_search",
             "event": "captcha_required",
-            "status": "captcha_required",
-            "message": "Complete CAPTCHA in the browser.",
+            "data": {
+                "status": "captcha_required",
+                "message": "Complete CAPTCHA in the browser.",
+            },
         },
     ))
     assert event == {
