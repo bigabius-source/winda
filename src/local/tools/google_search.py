@@ -349,6 +349,9 @@ async def _search_google_async(query: str, max_results: int, timeout: float,
 
                     if reported_interventions and not intervention_cleared_reported:
                         intervention_cleared_reported = True
+                        # The original navigation deadline may have elapsed while
+                        # the user was completing CAPTCHA/sign-in/consent.
+                        page_deadline = time.monotonic() + max(5.0, timeout)
                         if on_captcha:
                             on_captcha({
                                 "status": "search_resuming",
