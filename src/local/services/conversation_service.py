@@ -183,6 +183,7 @@ class ConversationService:
                 self._biscuits.pop(evicted_session_id, None)
             self._sessions[session_id] = {
                 "messages": [],
+                "transcript": [],
                 "user_id": user_id,
                 "started_at": time.time(),
                 "last_active": time.time(),
@@ -200,6 +201,19 @@ class ConversationService:
     def has_session(self, session_id: str | None) -> bool:
         """Return whether a session exists without creating or touching it."""
         return bool(session_id and session_id in self._sessions)
+
+    @_synchronized
+    def get_transcript(self, session_id: str | None) -> list[dict]:
+        """Return the user-visible conversation, independent of model compaction."""
+        if not session_id:
+            return []
+        entry = self._sessions.get(session_id)
+        if not entry:
+            return []
+        messages = entry.get("transcript")
+        if messages is None:
+            messages = entry.get("messages", [])
+        return [dict(message) for message in messages]
 
     @_synchronized
     def get_history(self, session_id: str | None) -> list[dict]:
@@ -222,6 +236,9 @@ class ConversationService:
         msgs.append({"role": "user", "content": user})
         msgs.append({"role": "assistant", "content": assistant})
         entry["messages"] = _trim_history(msgs)
+        transcript = entry.setdefault("transcript", list(msgs[:-2]))
+        transcript.extend([{"role": "user", "content": user}, {"role": "assistant", "content": assistant}])
+        entry["transcript"] = _trim_history(transcript)
         self._revisions[session_id] = self._next_revision()
         if not entry["title"]:
             entry["title"] = user[:60].strip()
@@ -238,6 +255,9 @@ class ConversationService:
         msgs = entry["messages"]
         msgs.extend(messages)
         entry["messages"] = _trim_history(msgs)
+        transcript = entry.setdefault("transcript", list(msgs[:-len(messages)]))
+        transcript.extend(dict(message) for message in messages)
+        entry["transcript"] = _trim_history(transcript)
         self._revisions[session_id] = self._next_revision()
         if not entry["title"]:
             entry["title"] = _derive_title(entry["messages"])
@@ -353,6 +373,7 @@ class ConversationService:
     # Context biscuit — per-turn provenance (capsules, persona)
     # ------------------------------------------------------------------
 
+    @_synchronized
     def write_context_biscuit(self, query_id: str, biscuit: dict, session_id: str = "") -> None:
         """Store context metadata for a query turn.
 
@@ -365,10 +386,12 @@ class ConversationService:
         """
         self._biscuits.setdefault(session_id, {})[query_id] = biscuit
 
+    @_synchronized
     def get_context_biscuit(self, query_id: str, session_id: str = "") -> dict | None:
         """Return the context biscuit for query_id within session_id, or None."""
         return self._biscuits.get(session_id, {}).get(query_id)
 
+    @_synchronized
     def get_context_log(self, session_id: str) -> dict[str, dict]:
         """Return all context biscuits for a session, keyed by query_id."""
         return dict(self._biscuits.get(session_id, {}))
