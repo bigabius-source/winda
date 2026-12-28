@@ -243,3 +243,41 @@ def test_published_search_result_is_marked_as_untrusted():
     result_env = tool._pub.publish.call_args[0][0]
     assert result_env.result.startswith("[BEGIN UNTRUSTED WEB SEARCH DATA]")
     assert result_env.result.endswith("[END UNTRUSTED WEB SEARCH DATA]")
+
+
+# ---------------------------------------------------------------------------
+# Google-first policy and SearXNG fallback
+# ---------------------------------------------------------------------------
+
+class TestGoogleFirstFallback:
+    def test_only_first_search_in_query_uses_google(self):
+        tool = _make_tool(provider="noapi_google")
+        with patch("local.tools.google_search.google_search", return_value="Google result") as google, \\
+             patch.object(tool, "_searxng_search", return_value="SearXNG result") as searxng:
+            assert tool._search("first", query_id="request-1") == "Google result"
+            assert tool._search("second", query_id="request-1") == "SearXNG result"
+        google.assert_called_once()
+        searxng.assert_called_once_with("second")
+
+    def test_new_query_id_gets_its_own_google_search(self):
+        tool = _make_tool(provider="noapi_google")
+        with patch("local.tools.google_search.google_search", return_value="Google result") as google:
+            tool._search("first", query_id="request-1")
+            tool._search("next request", query_id="request-2")
+        assert google.call_count == 2
+
+    def test_google_error_automatically_falls_back_to_searxng(self):
+        tool = _make_tool(provider="noapi_google")
+        with patch("local.tools.google_search.google_search", side_effect=RuntimeError("Google unavailable")), \\
+             patch.object(tool, "_searxng_search", return_value="backup results") as searxng:
+            result = tool._search("query", query_id="request-1")
+        searxng.assert_called_once_with("query")
+        assert "SearXNG" in result
+        assert "backup results" in result
+
+    def test_reports_both_errors_when_fallback_also_fails(self):
+        tool = _make_tool(provider="noapi_google")
+        with patch("local.tools.google_search.google_search", side_effect=RuntimeError("Google down")), \\
+             patch.object(tool, "_searxng_search", side_effect=RuntimeError("SearXNG down")):
+            with pytest.raises(RuntimeError, match="SearXNG fallback also failed"):
+                tool._search("query", query_id="request-1")
