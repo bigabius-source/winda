@@ -231,18 +231,24 @@ async def list_sessions_endpoint(user_id: Optional[str] = None) -> JSONResponse:
 
 @app.get("/api/sessions/{session_id}")
 async def get_session(session_id: str) -> JSONResponse:
-    history = _get_conv().get_history(session_id)
-    if history is None:
+    conv = _get_conv()
+    if not conv.has_session(session_id):
         raise HTTPException(status_code=404, detail="Session not found")
+    history = conv.get_history(session_id)
 
     engrams = _memory_service.get_session_engrams(session_id) if _memory_service else []
-    engram_idx = 0
+    engrams_by_query_id = {
+        str(engram.get("metadata", {}).get("query_id") or engram.get("id")): engram
+        for engram in engrams
+    }
+    pending_query_id = None
     enriched: list[dict] = []
     i = 0
     while i < len(history):
         msg = history[i]
         role = msg.get("role", "")
         if role == "user":
+            pending_query_id = msg.get("query_id")
             enriched.append({"role": "user", "content": msg.get("content") or ""})
             i += 1
         elif role == "assistant":
@@ -282,8 +288,9 @@ async def get_session(session_id: str) -> JSONResponse:
                 j += 1
 
             score, feedback, thinking, engram_id, rubric_name = None, "", "", None, ""
-            if engram_idx < len(engrams):
-                engram = engrams[engram_idx]
+            engram = engrams_by_query_id.get(str(pending_query_id)) if pending_query_id else None
+            if engram:
+                
                 meta = engram.get("metadata") or {}
                 score = meta.get("critic_score")
                 feedback = meta.get("critic_feedback") or ""
@@ -291,7 +298,7 @@ async def get_session(session_id: str) -> JSONResponse:
                 rubric_name = meta.get("critic_rubric") or ""
                 rubric_text = meta.get("critic_rubric_text") or ""
                 engram_id = engram.get("id")
-                engram_idx += 1
+            pending_query_id = None
             sources_out = [
                 source
                 for call in tool_calls_out
