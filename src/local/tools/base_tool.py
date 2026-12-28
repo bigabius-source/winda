@@ -52,6 +52,7 @@ class BaseTool(Participant):
         self._pub, self._sub = make_participant_bus(subjects)
         self._request_subject = request_subject
         self._state = ToolState.IDLE
+        self._active_query_id = ""
 
     def _build_schema(self) -> dict:
         """Return the OpenAI-compatible function schema for this tool.
@@ -91,6 +92,7 @@ class BaseTool(Participant):
                 sources=sources or [],
             ),
             sender_id=self.id,
+            metadata={"query_id": self._active_query_id} if self._active_query_id else None,
         )
 
     def _announce_schema(self) -> None:
@@ -109,6 +111,7 @@ class BaseTool(Participant):
             ToolActivity(tool=self.TOOL_NAME, event=event_type, data=data),
             sender_id=self.id,
             correlation_id=correlation_id or "",
+            metadata={"query_id": self._active_query_id} if self._active_query_id else None,
         )
 
     def _do_transition(self, action: str, error: str = "", correlation_id: str = "") -> None:
@@ -139,6 +142,7 @@ class BaseTool(Participant):
                 ),
                 sender_id=self.id,
                 correlation_id=correlation_id,
+                metadata={"query_id": self._active_query_id} if self._active_query_id else None,
             )
         except Exception:
             pass
@@ -177,11 +181,17 @@ class BaseTool(Participant):
             elif envelope.subject == self._request_subject:
                 cid = envelope.correlation_id or ""
                 self._do_transition("REQUEST", correlation_id=cid)
+                self._active_query_id = (
+                    envelope.payload.get("query_id")
+                    or envelope.metadata.get("query_id", "")
+                )
                 try:
                     self._handle_request(envelope)
                     self._do_transition("RESULT", correlation_id=cid)
                 except Exception as exc:
                     logger.error("%s: handler error: %s", self.__class__.__name__, exc)
                     self._do_transition("ERROR", error=str(exc), correlation_id=cid)
+                finally:
+                    self._active_query_id = ""
             else:
                 self._handle_extra(envelope)
