@@ -16,8 +16,10 @@ def _make_service(collection: MagicMock) -> MemoryService:
     """Build a MemoryService with ChromaDB and ollama mocked."""
     mock_client = MagicMock()
     mock_client.get_or_create_collection.return_value = collection
+    ollama_client = MagicMock()
+    ollama_client.embeddings.return_value = {"embedding": FAKE_EMBEDDING}
     with patch("local.services.memory_service.chromadb.PersistentClient", return_value=mock_client), \
-         patch("local.services.memory_service.ollama.embeddings", return_value={"embedding": FAKE_EMBEDDING}):
+         patch("local.services.memory_service.ollama.Client", return_value=ollama_client):
         svc = MemoryService(chroma_path="/tmp/test_chroma", collection_name="test", n_results=5)
     return svc
 
@@ -30,7 +32,7 @@ class TestWriteTopic:
     def test_upsert_called_with_correct_id(self):
         col = MagicMock()
         svc = _make_service(col)
-        with patch("local.services.memory_service.ollama.embeddings", return_value={"embedding": FAKE_EMBEDDING}):
+        with patch.object(svc._ollama_client, "embeddings", return_value={"embedding": FAKE_EMBEDDING}):
             svc.write_topic("user.language", "Python")
         col.upsert.assert_called_once()
         call_kwargs = col.upsert.call_args.kwargs
