@@ -133,7 +133,7 @@ class TestFetch:
         response = _make_http_response("<p>slow</p>")
         response.iter_bytes.return_value = [b"a", b"b", b"c"]
         with patch("local.tools.web_fetch_tool._validate_url"), \
-             patch("httpx.stream", return_value=response) as mock_stream, \
+             patch("local.tools.web_fetch_tool._stream", return_value=response) as mock_stream, \
              patch("local.tools.web_fetch_tool.time.monotonic", side_effect=[0.0, 0.1, 0.5]):
             with pytest.raises(TimeoutError, match="overall timeout"):
                 tool._fetch("https://example.com")
@@ -186,7 +186,7 @@ class TestHandleRequest:
 
     def test_fetch_exception_returns_error_string(self):
         tool = _make_tool()
-        with patch("local.tools.web_fetch_tool._validate_url"), patch("httpx.stream", side_effect=Exception("connection timeout")):
+        with patch("local.tools.web_fetch_tool._validate_url"), patch("local.tools.web_fetch_tool._stream", side_effect=Exception("connection timeout")):
             tool._handle_request(_make_request_envelope("https://bad.url"))
         result_env = tool._pub.publish.call_args[0][0]
         assert result_env.result.startswith("[error: web_fetch failed:")
