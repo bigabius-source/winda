@@ -123,10 +123,10 @@ def _start_reward(memory_service) -> None:
     RewardService(memory_service=memory_service).run()
 
 
-def _start_web(port: int) -> None:
+def _start_web(port: int, host: str = "127.0.0.1") -> None:
     import uvicorn
     from local.api.gateway import app
-    uvicorn.run(app, host="0.0.0.0", port=port, log_level="warning")
+    uvicorn.run(app, host=host, port=port, log_level="warning")
 
 
 def _wait_for_port(port: int, timeout: float = 30.0) -> bool:
@@ -149,12 +149,18 @@ def main() -> None:
     parser.add_argument("--headless", action="store_true", help="Web server only, no browser")
     parser.add_argument("--web-only", action="store_true", help="Web server only — no local agents; use with --ipaddress")
     parser.add_argument("--ipaddress", default="", metavar="IP", help="Remote bus host IP (sets LOCAL2_PROXY_HOST)")
+    parser.add_argument("--expose-lan", action="store_true", help="Expose the web UI and local ZMQ bus to the LAN (unsafe on untrusted networks)")
     parser.add_argument("--web-port", type=int, default=8000, metavar="PORT")
     parser.add_argument("--model", default="", metavar="MODEL", help="Ollama model override")
     args = parser.parse_args()
 
     if args.ipaddress:
         os.environ["LOCAL2_PROXY_HOST"] = args.ipaddress
+
+    web_host = "0.0.0.0" if args.expose_lan else "127.0.0.1"
+    if args.expose_lan:
+        os.environ["LOCAL2_PROXY_BIND_HOST"] = "0.0.0.0"
+        print("[local] WARNING: LAN exposure enabled; the web UI and message bus are reachable from your network.")
 
     if args.web_only:
         # Remote-bus mode: skip proxy and all agents; web server connects to remote bus.
@@ -163,7 +169,7 @@ def main() -> None:
         from local.api.gateway import configure
         configure(conversation_service=shared_conv, memory_service=None)
         web_thread = threading.Thread(
-            target=_start_web, args=(args.web_port,), daemon=True, name="web"
+            target=_start_web, args=(args.web_port, web_host), daemon=True, name="web"
         )
         web_thread.start()
         url = f"http://localhost:{args.web_port}"
