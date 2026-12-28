@@ -225,6 +225,18 @@ class GeneratorAgent(BaseAgent):
             if saved_message.get("role") == "user":
                 saved_message["query_id"] = query_id
                 break
+        final_assistant = next(
+            (
+                saved_message for saved_message in reversed(new_messages)
+                if saved_message.get("role") == "assistant"
+                and not saved_message.get("tool_calls")
+            ),
+            None,
+        )
+        if final_assistant is not None:
+            final_assistant["query_id"] = query_id
+            final_assistant["model"] = active_model
+            final_assistant["prompt_tokens"] = prompt_tokens
         logger.debug("GeneratorAgent: append_messages session_id=%s n=%d", session_id, len(new_messages))
         self._conv.append_messages(session_id, new_messages, user_id=user_id)
         self._conv.set_token_count(session_id, prompt_tokens)
