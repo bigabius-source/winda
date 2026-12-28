@@ -142,10 +142,10 @@ def test_compaction_reports_missing_model_instead_of_silently_failing(monkeypatc
 
 
 
-def test_compaction_waits_for_active_generation_session_lock():
+def test_compaction_waits_for_active_generation_session_lock(tmp_path):
     from local.services.conversation_service import ConversationService
 
-    conv = ConversationService(persist_path=":memory:")
+    conv = ConversationService(persist_path=str(tmp_path / "history.json"))
     service = ModelService.__new__(ModelService)
     service._conv = conv
     service._pub = MagicMock()
