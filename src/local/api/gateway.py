@@ -249,7 +249,7 @@ async def get_session(session_id: str) -> JSONResponse:
     conv = _get_conv()
     if not conv.has_session(session_id):
         raise HTTPException(status_code=404, detail="Session not found")
-    history = conv.get_history(session_id)
+    history = conv.get_transcript(session_id) if hasattr(conv, "get_transcript") else conv.get_history(session_id)
 
     engrams = _memory_service.get_session_engrams(session_id) if _memory_service else []
     engrams_by_query_id = {
