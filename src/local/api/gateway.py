@@ -270,6 +270,8 @@ async def get_session(session_id: str) -> JSONResponse:
             tool_names: set[str] = set()
             tool_calls_out: list[dict] = []
             final_content = (msg.get("content") or "").strip()
+            turn_model = msg.get("model")
+            turn_prompt_tokens = msg.get("prompt_tokens")
 
             def _collect_calls(m: dict) -> list[dict]:
                 calls = []
@@ -298,6 +300,8 @@ async def get_session(session_id: str) -> JSONResponse:
                     c = (h.get("content") or "").strip()
                     if c:
                         final_content = c
+                        turn_model = h.get("model") or turn_model
+                        turn_prompt_tokens = h.get("prompt_tokens") or turn_prompt_tokens
                     pending_calls.extend(_collect_calls(h))
                 j += 1
 
@@ -323,8 +327,8 @@ async def get_session(session_id: str) -> JSONResponse:
                 "role": "assistant",
                 "content": final_content,
                 "query_id": turn_query_id,
-                "model": msg.get("model"),
-                "prompt_tokens": msg.get("prompt_tokens"),
+                "model": turn_model,
+                "prompt_tokens": turn_prompt_tokens,
                 "groundedness": _derive_groundedness(tool_names),
                 "critic_score": score,
                 "critic_feedback": feedback,
