@@ -8,6 +8,7 @@ from __future__ import annotations
 from pathlib import Path
 
 import local
+import multipart
 
 # The test must exercise the installed distribution, not src/local.
 package_path = Path(local.__file__).resolve()
@@ -37,6 +38,20 @@ for tool, expected_name in tools:
     assert function.get("name") == expected_name, (
         f"{type(tool).__name__} schema name was {function.get('name')!r}"
     )
+
+generator = get_config("generator")
+assert generator.get("models", {}).get("default") or generator.get("model"), (
+    "Packaged generator config is missing its default model."
+)
+assert float(generator.get("tool_timeout", 0)) > 0
+web_search = get_config("web_search")
+assert web_search.get("provider") == "noapi_google"
+assert int(web_search.get("google_searches_per_query", 0)) > 0
+assert float(web_search.get("manual_captcha_timeout", 0)) > 0
+web_fetch = get_config("web_fetch")
+assert int(web_fetch.get("max_chars", 0)) > 0
+assert float(web_fetch.get("timeout", 0)) > 0
+assert multipart is not None
 
 critic = get_config("critic")
 required_rubrics = (
