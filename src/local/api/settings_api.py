@@ -83,6 +83,13 @@ def validate_section(name: str, data: dict[str, Any]) -> None:
         not isinstance(data["model"], str) or not data["model"].strip()
     ):
         raise ValueError("model must be a non-empty string.")
+    if "models" in data:
+        models = data["models"]
+        if not isinstance(models, dict):
+            raise ValueError("models must be an object mapping model roles to names.")
+        for role, model_name in models.items():
+            if not isinstance(model_name, str) or not model_name.strip():
+                raise ValueError(f"models.{role} must be a non-empty string.")
     if "temperature" in data:
         value = data["temperature"]
         if (
@@ -94,9 +101,10 @@ def validate_section(name: str, data: dict[str, Any]) -> None:
             raise ValueError("temperature must be a finite number between 0 and 2.")
     if name == "web_search":
         provider = data.get("provider")
-        if provider is not None and provider not in {
-            "noapi_google", "google", "google_browser", "searxng", "mock"
-        }:
+        if provider is not None and (
+            not isinstance(provider, str)
+            or provider not in {"noapi_google", "google", "google_browser", "searxng", "mock"}
+        ):
             raise ValueError("provider must be noapi_google, google, google_browser, searxng, or mock.")
         url = data.get("searxng_url")
         if url is not None and (
