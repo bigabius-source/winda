@@ -202,7 +202,16 @@ class WebSearchTool(BaseTool):
         if not isinstance(payload, dict):
             raise RuntimeError("SearXNG returned an invalid JSON response.")
         results = payload.get("results") or []
+        if not isinstance(results, list):
+            raise RuntimeError("SearXNG returned an invalid results collection.")
         unresponsive = payload.get("unresponsive_engines") or []
+        if isinstance(unresponsive, dict):
+            unresponsive = [
+                {"engine": engine, "error": reason}
+                for engine, reason in unresponsive.items()
+            ]
+        elif not isinstance(unresponsive, list):
+            unresponsive = [unresponsive]
 
         unavailable = []
         for entry in unresponsive:
