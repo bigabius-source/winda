@@ -113,6 +113,18 @@ class TestFetch:
             tool._fetch("https://example.com")
         assert mock_get.call_args.kwargs["trust_env"] is False
 
+    def test_overall_deadline_stops_slow_drip_responses(self):
+        tool = _make_tool(max_chars=1000)
+        tool._timeout = 0.4
+        response = _make_http_response("<p>slow</p>")
+        response.iter_bytes.return_value = [b"a", b"b", b"c"]
+        with patch("local.tools.web_fetch_tool._validate_url"), \
+             patch("httpx.stream", return_value=response) as mock_stream, \
+             patch("local.tools.web_fetch_tool.time.monotonic", side_effect=[0.0, 0.1, 0.5]):
+            with pytest.raises(TimeoutError, match="overall timeout"):
+                tool._fetch("https://example.com")
+        assert mock_stream.call_args.kwargs["timeout"] == pytest.approx(0.3)
+
     def test_http_error_raises(self):
         tool = _make_tool()
         with patch("local.tools.web_fetch_tool._validate_url"), patch("httpx.stream") as mock_get:
