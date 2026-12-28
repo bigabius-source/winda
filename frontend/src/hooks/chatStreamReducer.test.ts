@@ -75,6 +75,7 @@ describe("search and compaction notifications", () => {
       status: "captcha_required",
       message: "Complete CAPTCHA in the visible browser.",
       query_id: "query-1",
+      session_id: "session-1",
     });
     expect(next.toast).toBe("⟳ Complete CAPTCHA in the visible browser.");
   });
