@@ -108,9 +108,9 @@ def _start_search_memory(memory_service) -> None:
     SearchMemoryTool(memory_service=memory_service).run()
 
 
-def _start_memory_agent(memory_service) -> None:
+def _start_memory_agent(memory_service, model: str = "") -> None:
     from local.agents.memory_agent import MemoryAgent
-    MemoryAgent(memory_service=memory_service).run()
+    MemoryAgent(memory_service=memory_service, model=model or None).run()
 
 
 def _start_critic() -> None:
@@ -233,7 +233,7 @@ def main() -> None:
     time.sleep(0.2)   # let generator connect before memory_agent starts
 
     # -- Memory Agent --------------------------------------------------------
-    threading.Thread(target=_start_memory_agent, args=(shared_memory,), daemon=True, name="memory_agent").start()
+    threading.Thread(target=_start_memory_agent, args=(shared_memory, args.model), daemon=True, name="memory_agent").start()
 
     # -- Critic --------------------------------------------------------------
     threading.Thread(target=_start_critic, daemon=True, name="critic").start()
