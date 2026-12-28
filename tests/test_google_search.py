@@ -87,6 +87,42 @@ def test_normal_google_search_page_needs_no_manual_intervention():
 
 
 
+def test_bring_browser_to_front_restores_minimized_os_window():
+    calls = []
+
+    class FakeCDP:
+        async def send(self, method, params=None):
+            calls.append((method, params))
+            if method == "Target.getTargets":
+                return {"targetInfos": [{
+                    "type": "page", "url": "https://www.google.com/sorry/",
+                    "targetId": "target-1",
+                }]}
+            if method == "Browser.getWindowForTarget":
+                return {"windowId": 7}
+            return {}
+
+        async def detach(self):
+            calls.append(("detach", None))
+
+    class FakeBrowser:
+        async def new_browser_cdp_session(self):
+            return FakeCDP()
+
+    class FakePage:
+        url = "https://www.google.com/sorry/"
+        brought_to_front = False
+        async def bring_to_front(self):
+            self.brought_to_front = True
+
+    page = FakePage()
+    asyncio.run(google_search_module._bring_browser_to_front(page, FakeBrowser()))
+    assert ("Browser.setWindowBounds", {
+        "windowId": 7, "bounds": {"windowState": "normal"},
+    }) in calls
+    assert page.brought_to_front is True
+
+
 def test_captcha_detection_supports_non_english_challenge_text():
     assert _is_captcha(
         "https://www.google.com/search",
