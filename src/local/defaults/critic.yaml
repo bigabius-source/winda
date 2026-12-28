@@ -17,7 +17,7 @@ rubric: |
 
 style_rubric: |
   [Is the response well-formatted, comprehensive, and maximally useful given the retrieved data?]
-  Do not evaluate factual accuracy — the response drew on live retrieved data that Prometheus cannot verify.
+  Do not evaluate factual accuracy — the response drew on live retrieved data that the critic model cannot verify.
   Score 1: Poorly formatted, incomplete, or fails to address the question using the retrieved information.
   Score 2: Addresses the question but poorly structured or missing key aspects of the retrieved data.
   Score 3: Acceptable — uses the retrieved data but with minor formatting issues or gaps in coverage.
