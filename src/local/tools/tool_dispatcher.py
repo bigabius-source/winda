@@ -89,7 +89,7 @@ class ToolDispatcher(Participant):
             # replayed because every invocation has its own unique ID.
 
         logger.warning("ToolDispatcher: tool %r timed out after %ss", name, self._tool_timeout)
-        return f"[tool timeout: {name!r} did not respond within {self._tool_timeout}s]", True
+        return f"[error: tool {name!r} timed out after {self._tool_timeout}s without a result]", True
 
     def _normalize(self, name: str, schemas: list) -> str:
         """Map hallucinated or variant tool names to registered schema names."""
