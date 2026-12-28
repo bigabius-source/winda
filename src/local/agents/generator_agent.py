@@ -95,6 +95,9 @@ class GeneratorAgent(BaseAgent):
         self._native_tool_names: set = set(cfg.get("native_tools") or ["web_search", "web_fetch"])
         self._post_tool_prefill: str = cfg.get("post_tool_think_prefill", "")
         self._max_tool_iters: int = cfg["max_tool_iterations"]
+        self._max_tool_calls: int = max(
+            1, int(_positive_float(cfg.get("max_tool_calls_per_query", 10), 10.0))
+        )
         self._tool_timeout: float = _positive_float(cfg.get("tool_timeout", 40), 40.0)
         self._ollama_timeout: float = _positive_float(cfg.get("ollama_timeout", 120), 120.0)
         self._think: bool = bool(cfg.get("think", True))
@@ -589,6 +592,7 @@ class GeneratorAgent(BaseAgent):
         tool_call_log: list[dict] = []
         accumulated_thinking: str = ""
         prompt_tokens: int = 0
+        tool_calls_executed = 0
 
         for _ in range(self._max_tool_iters):
             if cancel_event is not None and cancel_event.is_set():
@@ -706,24 +710,38 @@ class GeneratorAgent(BaseAgent):
                 call = OllamaToolCall.from_any(tc)
                 self._do_transition(GeneratorAction.DISPATCH_TOOL)
                 self._do_transition(GeneratorAction.AWAIT_RESULT)
-                try:
-                    result, timed_out = self._tool_dispatcher.execute(
-                        call.name, call.arguments, query_id, self._tool_schemas, user_id=user_id,
-                        timeout=self._tool_timeout_for(call.name), session_id=session_id,
-                        deadline=deadline, cancel_event=cancel_event,
+                if tool_calls_executed >= self._max_tool_calls:
+                    result = (
+                        f"[error: maximum tool calls per query ({self._max_tool_calls}) "
+                        "reached; this tool call was not executed]"
                     )
-                except Exception as exc:
-                    # Complete the tool-call pair with an explicit error result;
-                    # the model can then recover instead of leaving orphaned calls.
-                    logger.exception("GeneratorAgent: tool %s failed", call.name)
-                    result, timed_out = f"[error: tool {call.name} failed: {exc}]", False
+                    timed_out = False
+                    sources = []
+                    logger.warning(
+                        "GeneratorAgent: tool-call limit (%d) reached; skipping %s",
+                        self._max_tool_calls,
+                        call.name,
+                    )
+                else:
+                    tool_calls_executed += 1
+                    try:
+                        result, timed_out = self._tool_dispatcher.execute(
+                            call.name, call.arguments, query_id, self._tool_schemas, user_id=user_id,
+                            timeout=self._tool_timeout_for(call.name), session_id=session_id,
+                            deadline=deadline, cancel_event=cancel_event,
+                        )
+                    except Exception as exc:
+                        # Complete the tool-call pair with an explicit error result;
+                        # the model can then recover instead of leaving orphaned calls.
+                        logger.exception("GeneratorAgent: tool %s failed", call.name)
+                        result, timed_out = f"[error: tool {call.name} failed: {exc}]", False
+                    sources = getattr(self._tool_dispatcher, "_last_sources", [])
+                    if not isinstance(sources, list):
+                        sources = []
                 if timed_out:
                     self._do_transition(GeneratorAction.TOOL_TIMEOUT)
                 else:
                     self._do_transition(GeneratorAction.TOOL_RESULT)
-                sources = getattr(self._tool_dispatcher, "_last_sources", [])
-                if not isinstance(sources, list):
-                    sources = []
                 tool_call_log.append({
                     "tool": call.name,
                     "args": call.arguments,

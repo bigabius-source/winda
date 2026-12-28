@@ -182,3 +182,23 @@ def test_notification_subscriber_does_not_accept_an_unrelated_probe(monkeypatch)
     assert not gateway._wait_for_notification_subscription(
         Subscriber(), publisher, "session-1", threading.Event()
     )
+
+
+
+def test_session_timeout_accounts_for_all_permitted_tool_calls():
+    timeout = gateway._session_timeout_for(
+        {
+            "max_tool_iterations": 5,
+            "max_tool_calls_per_query": 10,
+            "tool_timeout": 120,
+            "ollama_timeout": 120,
+        },
+        {
+            "provider": "noapi_google",
+            "timeout": 30,
+            "manual_captcha_timeout": 300,
+        },
+    )
+
+    # 5 Ollama generations + 10 worst-case Google calls + fixed transport buffer.
+    assert timeout == 4260.0

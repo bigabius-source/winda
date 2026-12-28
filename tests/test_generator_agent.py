@@ -773,3 +773,29 @@ def test_generator_refuses_to_process_queries_without_cancellation_listener():
 
     request_schemas.assert_not_called()
     publish_status.assert_not_called()
+
+
+
+def test_generate_enforces_total_tool_call_limit_across_iterations():
+    agent = _make_agent()
+    agent._max_tool_iters = 3
+    agent._max_tool_calls = 2
+    calls = [
+        {"function": {"name": "lookup", "arguments": {"item": "one"}}},
+        {"function": {"name": "lookup", "arguments": {"item": "two"}}},
+    ]
+    responses = [
+        _make_ollama_response("", tool_calls=calls),
+        _make_ollama_response("", tool_calls=calls),
+        _make_ollama_response("Final answer"),
+    ]
+    messages = [{"role": "user", "content": "question"}]
+    with patch.object(agent._ollama_client, "chat", side_effect=responses):
+        with patch.object(agent._tool_dispatcher, "execute", return_value=("ok", False)) as execute:
+            answer, _, tool_log, _ = agent._generate(messages, "query-id")
+
+    assert answer == "Final answer"
+    assert execute.call_count == 2
+    assert len(tool_log) == 4
+    assert tool_log[2]["result"].startswith("[error: maximum tool calls per query (2)")
+    assert tool_log[3]["result"].startswith("[error: maximum tool calls per query (2)")

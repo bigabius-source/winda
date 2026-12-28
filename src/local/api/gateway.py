@@ -86,6 +86,28 @@ def _positive_float(value, default: float) -> float:
         return default
 
 
+def _session_timeout_for(generator_cfg: dict, search_cfg: dict) -> float:
+    max_tool_iterations = max(
+        1, int(_positive_float(generator_cfg.get("max_tool_iterations", 5), 5.0))
+    )
+    max_tool_calls = max(
+        1, int(_positive_float(generator_cfg.get("max_tool_calls_per_query", 10), 10.0))
+    )
+    tool_timeout = _positive_float(generator_cfg.get("tool_timeout", 40), 40.0)
+    if search_cfg.get("provider", "noapi_google") in ("noapi_google", "google", "google_browser"):
+        tool_timeout = max(
+            tool_timeout,
+            _positive_float(search_cfg.get("timeout", 30), 30.0)
+            + _positive_float(search_cfg.get("manual_captcha_timeout", 300), 300.0)
+            + 30.0,
+        )
+    ollama_timeout = _positive_float(generator_cfg.get("ollama_timeout", 120), 120.0)
+    return max(
+        180.0,
+        max_tool_iterations * ollama_timeout + max_tool_calls * tool_timeout + 60.0,
+    )
+
+
 
 # Package data location (populated by 'make dist'); dev fallback is frontend/dist/.
 _PACKAGE_STATIC = Path(__file__).resolve().parent / "static"
@@ -218,18 +240,8 @@ async def ws_chat(websocket: WebSocket, session_id: str) -> None:
             def _stream() -> None:
                 try:
                     generator_cfg = get_config("generator") or {}
-                    tool_timeout = _positive_float(generator_cfg.get("tool_timeout", 40), 40.0)
                     search_cfg = get_config("web_search") or {}
-                    if search_cfg.get("provider", "noapi_google") in ("noapi_google", "google", "google_browser"):
-                        tool_timeout = max(
-                            tool_timeout,
-                            _positive_float(search_cfg.get("timeout", 30), 30.0)
-                            + _positive_float(search_cfg.get("manual_captcha_timeout", 300), 300.0)
-                            + 30.0,
-                        )
-                    max_tool_iterations = max(1, int(_positive_float(generator_cfg.get("max_tool_iterations", 5), 5.0)))
-                    ollama_timeout = _positive_float(generator_cfg.get("ollama_timeout", 120), 120.0)
-                    session_timeout = max(180.0, max_tool_iterations * (tool_timeout + ollama_timeout) + 60.0)
+                    session_timeout = _session_timeout_for(generator_cfg, search_cfg)
                     for env in session.stream(
                         query, query_id=query_id, attachments=attachments or None, native=native,
                         timeout=max(180.0, session_timeout), cancel_event=stream_cancel,
