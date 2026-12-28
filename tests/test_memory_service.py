@@ -91,6 +91,20 @@ class TestWriteEpisodic:
         assert kwargs["metadatas"][0]["user_id"] == "default"
         assert isinstance(engram_id, str) and len(engram_id) == 36  # UUID
 
+    def test_early_feedback_is_merged_when_engram_is_written(self):
+        col = MagicMock()
+        svc = _make_service(col)
+        col.get.return_value = {"ids": []}
+        svc.update_engram_sentiment("early-qid", "positive")
+        svc.update_engram_score("early-qid", 5, "Excellent.", rubric_name="realistic")
+        with patch.object(svc._ollama_client, "embeddings", return_value={"embedding": FAKE_EMBEDDING}):
+            svc.write_episodic("Q", "A", query_id="early-qid")
+        meta = col.add.call_args.kwargs["metadatas"][0]
+        assert meta["user_sentiment"] == 1
+        assert meta["critic_score"] == 5
+        assert meta["critic_feedback"] == "Excellent."
+        assert meta["critic_rubric"] == "realistic"
+
     def test_document_is_query_plus_answer(self):
         col = MagicMock()
         svc = _make_service(col)
