@@ -17,8 +17,8 @@ retrieval:
   min_similarity: 0.75          # true cosine similarity threshold (collection uses squared-L2; converted in search_episodic)
   max_results: 7                # fetch candidate pool from Chroma before capping
   base_cap: 2                   # max engrams injected at standard threshold
-  high_confidence_threshold: 0.90
-  embedding_timeout: 30       # interactive retrieval deadline; ingest retains its longer timeout  # a 3rd engram is included if it clears this score
+  high_confidence_threshold: 0.90  # cosine similarity required for one extra capsule
+  embedding_timeout: 30       # interactive retrieval deadline; ingest retains its longer timeout
 
 summarize_prompt: |
   Summarize what was established in this exchange in 2-4 sentences.

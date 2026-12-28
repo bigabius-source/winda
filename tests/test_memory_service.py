@@ -272,6 +272,35 @@ class TestSearchEpisodic:
         assert results[0]["content"] == "doc_without"
         entity_result = next(r for r in results if r["content"] == "doc_with_entity")
         assert entity_result["score"] == pytest.approx(0.90, abs=0.01)
+        assert entity_result["similarity"] == pytest.approx(0.80, abs=0.01)
+
+    def test_can_sort_by_raw_similarity_instead_of_composite_score(self):
+        col = MagicMock()
+        col.query.return_value = _make_query_result(
+            ["entity_boosted", "plain_high_similarity"],
+            [
+                {
+                    "type": "episodic",
+                    "query": "q",
+                    "entities": json.dumps(["Python"]),
+                    "critic_score": 5,
+                },
+                {"type": "episodic", "query": "q"},
+            ],
+            [0.4, 0.1],  # similarities: 0.80 and 0.95
+        )
+        svc = _make_service(col)
+        cfg_patch = {"critic_score_weight": 0.05}
+        with patch.object(svc._ollama_client, "embeddings", return_value={"embedding": FAKE_EMBEDDING}), \
+             patch("local.services.memory_service.get_config", side_effect=lambda name: cfg_patch if name == "search_memory" else {}):
+            results = svc.search_episodic("tell me about Python", n=2, sort_by_similarity=True)
+
+        assert [item["content"] for item in results] == [
+            "plain_high_similarity", "entity_boosted",
+        ]
+        assert results[0]["similarity"] == pytest.approx(0.95, abs=0.01)
+        assert results[1]["similarity"] == pytest.approx(0.80, abs=0.01)
+        assert results[1]["score"] == pytest.approx(1.00, abs=0.01)
 
     def test_uses_search_query_prefix(self):
         col = MagicMock()

@@ -14,10 +14,10 @@ ingest:
   dedup_threshold: 0.90    # cosine similarity above which an existing engram is merged rather than accumulated
 
 retrieval:
-  min_similarity: 0.75
+  min_similarity: 0.75          # raw cosine similarity; entity/critic boosts affect ranking only
   max_results: 7
   base_cap: 2
-  high_confidence_threshold: 0.90
+  high_confidence_threshold: 0.90  # cosine similarity required for one extra capsule
   embedding_timeout: 30       # interactive retrieval deadline; ingest retains its longer timeout
 
 summarize_prompt: |

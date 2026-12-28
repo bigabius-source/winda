@@ -229,15 +229,21 @@ class MemoryService:
         n: Optional[int] = None,
         user_id: str = "default",
         embedding_timeout: float | None = None,
+        sort_by_similarity: bool = False,
     ) -> list[dict[str, Any]]:
         """Return the top-n most relevant episodic engrams by meaning.
 
-        Fetches ``3 × n`` candidates from Chroma and re-ranks by a composite
-        score:
+        Fetches ``3 × n`` candidates from Chroma and normally re-ranks them
+        by a composite score:
 
-        - Base: ``1.0 - cosine_distance``
+        - Base: cosine similarity (converted from Chroma's squared-L2 distance)
         - Entity overlap: ``+0.1`` if any stored entity appears in the query
         - Critic offset: ``+(critic_score - 3) × critic_score_weight``
+
+        Each result exposes both ``similarity`` (unadjusted cosine similarity)
+        and ``score`` (the composite ranking score). Set
+        ``sort_by_similarity=True`` when a caller needs the nearest item by
+        semantic similarity rather than the boosted ranking score.
 
         Args:
             query: Natural-language search text; embedded with the
@@ -245,10 +251,12 @@ class MemoryService:
             n: Max results to return. Defaults to ``config n_results``.
             user_id: Restrict results to engrams owned by this user. Defaults
                 to the sole local user; unfiltered cross-user search is not implicit.
+            sort_by_similarity: Sort by raw cosine similarity instead of the
+                composite score. Defaults to ``False``.
 
         Returns:
-            List of dicts with keys ``content``, ``metadata``, ``score``,
-            sorted by ``score`` descending. Returns ``[]`` on Chroma errors.
+            List of dicts with keys ``content``, ``metadata``, ``similarity``
+            and ``score``. Returns ``[]`` on Chroma errors.
         """
         n = n or self._n_results
         fetch_n = n * 3
@@ -281,7 +289,8 @@ class MemoryService:
         candidates = []
         query_lower = query.lower()
         for id_, doc, meta, dist in zip(ids, docs, metas, distances):
-            score = 1.0 - dist / 2  # ChromaDB returns squared-L2 for normalized vecs; convert to cosine similarity
+            similarity = 1.0 - dist / 2  # ChromaDB returns squared-L2 for normalized vecs
+            score = similarity
             raw_entities = meta.get("entities", "")
             if raw_entities:
                 try:
@@ -293,9 +302,16 @@ class MemoryService:
             critic_score = meta.get("critic_score")
             if critic_score is not None:
                 score += (int(critic_score) - 3) * critic_weight
-            candidates.append({"id": id_, "content": doc, "metadata": meta, "score": score})
+            candidates.append({
+                "id": id_,
+                "content": doc,
+                "metadata": meta,
+                "similarity": similarity,
+                "score": score,
+            })
 
-        candidates.sort(key=lambda c: c["score"], reverse=True)
+        sort_key = "similarity" if sort_by_similarity else "score"
+        candidates.sort(key=lambda candidate: candidate[sort_key], reverse=True)
         return candidates[:n]
 
     def list_episodic(self, n: int = 100) -> list[dict[str, Any]]:

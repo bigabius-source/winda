@@ -239,6 +239,83 @@ class TestClassify:
         assert result == {}
 
 
+class TestSimilarityThresholds:
+    def test_min_similarity_uses_raw_cosine_not_boosted_score(self):
+        from local.protocol.messages import QueryReceived
+
+        agent, memory, _ = _make_agent()
+        agent._min_similarity = 0.75
+        agent._base_cap = 4
+        memory.search_episodic.return_value = [
+            {
+                "id": "boosted-below-threshold",
+                "content": "weak semantic match",
+                "score": 0.86,
+                "similarity": 0.70,
+            },
+            {
+                "id": "genuine-match",
+                "content": "good semantic match",
+                "score": 0.82,
+                "similarity": 0.82,
+            },
+        ]
+        query = QueryReceived(query="hello", session_id="s1", query_id="q1", user_id="default")
+        envelope = query.to_envelope(
+            sender_id="test", correlation_id="q1", session_id="s1", user_id="default",
+        )
+
+        agent._handle_query_received(envelope)
+
+        published = agent._pub.publish.call_args.args[0]
+        assert [item["id"] for item in published.capsules] == ["genuine-match"]
+        assert [item["id"] for item in published.candidates] == ["boosted-below-threshold"]
+
+    def test_dedup_threshold_uses_nearest_raw_similarity(self):
+        agent, memory, llm = _make_agent()
+        agent._dedup_threshold = 0.90
+        llm.chat.return_value = ('{"intent": "fact", "entities": []}', "")
+        memory.search_episodic.return_value = [{
+            "id": "boosted-but-not-near",
+            "content": "different engram",
+            "score": 1.05,
+            "similarity": 0.85,
+        }]
+
+        agent._handle_generation(_make_envelope("Q", "A"))
+
+        memory.search_episodic.assert_called_once_with(
+            "Q", n=1, user_id="default", sort_by_similarity=True,
+        )
+        memory.delete_episodic.assert_not_called()
+        memory.write_episodic.assert_called_once()
+
+    def test_high_confidence_cap_uses_raw_similarity(self):
+        from local.protocol.messages import QueryReceived
+
+        agent, memory, _ = _make_agent()
+        agent._min_similarity = 0.75
+        agent._high_confidence_threshold = 0.90
+        agent._base_cap = 2
+        memory.search_episodic.return_value = [
+            {"id": "first", "score": 0.99, "similarity": 0.86},
+            {"id": "second", "score": 0.98, "similarity": 0.88},
+            {"id": "third-by-score", "score": 0.95, "similarity": 0.82},
+            {"id": "high-cosine", "score": 0.91, "similarity": 0.94},
+        ]
+        query = QueryReceived(query="hello", session_id="s1", query_id="q1", user_id="default")
+        envelope = query.to_envelope(
+            sender_id="test", correlation_id="q1", session_id="s1", user_id="default",
+        )
+
+        agent._handle_query_received(envelope)
+
+        published = agent._pub.publish.call_args.args[0]
+        assert [item["id"] for item in published.capsules] == [
+            "first", "second", "high-cosine",
+        ]
+
+
 class TestPinnedFactsRelay:
     def test_query_retrieves_pinned_facts_for_requesting_user(self):
         from local.protocol.messages import QueryReceived

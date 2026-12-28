@@ -135,13 +135,15 @@ class MemoryAgent(BaseAgent):
                 logger.warning("MemoryAgent: pinned-fact retrieval failed for user %s: %s", filter_user, exc)
         try:
             all_results = self._memory.search_episodic(query, n=self._max_results, user_id=filter_user, embedding_timeout=self._retrieval_timeout)
-            above = [c for c in all_results if c["score"] >= self._min_similarity]
-            candidates = [c for c in all_results if c["score"] < self._min_similarity]
-            # base cap: 4; allow a 5th if it clears the high-confidence threshold
+            above = [c for c in all_results if c["similarity"] >= self._min_similarity]
+            candidates = [c for c in all_results if c["similarity"] < self._min_similarity]
             cap = self._base_cap
-            if len(above) > cap and above[cap]["score"] >= self._high_confidence_threshold:
-                cap += 1
             capsules = above[:cap]
+            # A single extra capsule is allowed only when one of the remaining
+            # candidates clears the raw-cosine high-confidence threshold.
+            extra = max(above[cap:], key=lambda item: item["similarity"], default=None)
+            if extra is not None and extra["similarity"] >= self._high_confidence_threshold:
+                capsules.append(extra)
             top_scores = [round(c["score"], 3) for c in all_results[:3]]
             logger.info("MemoryAgent: relay capsules=%d below_threshold=%d top_scores=%s user_id=%s", len(capsules), len(candidates), top_scores, user_id)
         except Exception as exc:
@@ -191,15 +193,20 @@ class MemoryAgent(BaseAgent):
             summary = self._summarize(query, answer)
 
             filter_user = msg.user_id or "default"
-            near_dups = self._memory.search_episodic(query, n=1, user_id=filter_user)
+            near_dups = self._memory.search_episodic(
+                query, n=1, user_id=filter_user, sort_by_similarity=True,
+            )
             old_id: str | None = None
-            if near_dups and near_dups[0]["score"] >= self._dedup_threshold:
+            if near_dups and near_dups[0]["similarity"] >= self._dedup_threshold:
                 dup = near_dups[0]
                 old_id = dup["id"]
                 merged = self._merge(dup["content"], query, answer)
                 if merged:
                     summary = merged
-                logger.info("MemoryAgent: near-duplicate score=%.3f — merging with engram %s", dup["score"], old_id)
+                logger.info(
+                    "MemoryAgent: near-duplicate similarity=%.3f — merging with engram %s",
+                    dup["similarity"], old_id,
+                )
 
             self._memory.write_episodic(query, answer, metadata=classification, query_id=query_id or None, summary=summary)
             if old_id:
