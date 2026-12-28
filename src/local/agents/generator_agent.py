@@ -79,7 +79,21 @@ class GeneratorAgent(BaseAgent):
         self._native_tool_names: set = set(cfg.get("native_tools") or ["web_search", "web_fetch"])
         self._post_tool_prefill: str = cfg.get("post_tool_think_prefill", "")
         self._max_tool_iters: int = cfg["max_tool_iterations"]
-        self._tool_timeout: float = cfg["tool_timeout"]
+        self._tool_timeout: float = float(cfg.get("tool_timeout", 40))
+        # A manual Google CAPTCHA pauses the same web_search invocation while
+        # the user completes the challenge in the visible browser. Existing
+        # user configs may still contain the old 40s default, so derive a
+        # sufficient dispatcher budget from the live web_search settings.
+        web_search_cfg = get_config("web_search") or {}
+        if web_search_cfg.get("provider", "noapi_google") in (
+            "noapi_google", "google", "google_browser"
+        ):
+            search_budget = (
+                float(web_search_cfg.get("timeout", 30))
+                + float(web_search_cfg.get("manual_captcha_timeout", 300))
+                + 30.0
+            )
+            self._tool_timeout = max(self._tool_timeout, search_budget)
         self._ollama_timeout: float = float(cfg.get("ollama_timeout", 120))
         self._think: bool = bool(cfg.get("think", True))
         self._ollama_client = None
