@@ -104,7 +104,7 @@ class ConversationService:
                 Defaults to ``.conversation_history.json`` in the working dir.
         """
         self._lock = threading.RLock()
-        self._operation_locks: dict[str, threading.RLock] = {}
+        self._operation_locks: dict[str, threading.Lock] = {}
         self._revision_counter = 0
         self._revisions: dict[str, int] = {}
         self._sessions: OrderedDict[str, dict] = OrderedDict()
@@ -185,6 +185,9 @@ class ConversationService:
                 evicted_session_id, _ = self._sessions.popitem(last=False)
                 self._revisions.pop(evicted_session_id, None)
                 self._biscuits.pop(evicted_session_id, None)
+                old_lock = self._operation_locks.get(evicted_session_id)
+                if old_lock is None or not old_lock.locked():
+                    self._operation_locks.pop(evicted_session_id, None)
             self._sessions[session_id] = {
                 "messages": [],
                 "transcript": [],
@@ -204,7 +207,7 @@ class ConversationService:
             yield
             return
         with self._lock:
-            operation_lock = self._operation_locks.setdefault(session_id, threading.RLock())
+            operation_lock = self._operation_locks.setdefault(session_id, threading.Lock())
         with operation_lock:
             yield
 
@@ -382,7 +385,9 @@ class ConversationService:
             self._sessions.pop(session_id, None)
             self._revisions.pop(session_id, None)
             self._biscuits.pop(session_id, None)
-            self._operation_locks.pop(session_id, None)
+            operation_lock = self._operation_locks.get(session_id)
+            if operation_lock is None or not operation_lock.locked():
+                self._operation_locks.pop(session_id, None)
             self._save()
 
     # ------------------------------------------------------------------
