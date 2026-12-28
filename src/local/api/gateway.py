@@ -263,7 +263,7 @@ async def get_session(session_id: str) -> JSONResponse:
         role = msg.get("role", "")
         if role == "user":
             pending_query_id = msg.get("query_id")
-            enriched.append({"role": "user", "content": msg.get("content") or ""})
+            enriched.append({"role": "user", "content": msg.get("content") or "", "query_id": pending_query_id})
             i += 1
         elif role == "assistant":
             # Accumulate tool names, args, and results across this exchange.
@@ -321,6 +321,9 @@ async def get_session(session_id: str) -> JSONResponse:
             enriched.append({
                 "role": "assistant",
                 "content": final_content,
+                "query_id": pending_query_id,
+                "model": msg.get("model"),
+                "prompt_tokens": msg.get("prompt_tokens"),
                 "groundedness": _derive_groundedness(tool_names),
                 "critic_score": score,
                 "critic_feedback": feedback,
@@ -336,7 +339,7 @@ async def get_session(session_id: str) -> JSONResponse:
             i += 1
 
     context_log = _get_conv().get_context_log(session_id)
-    return JSONResponse({"session_id": session_id, "messages": enriched, "context_log": context_log})
+    return JSONResponse({"session_id": session_id, "messages": enriched, "context_log": context_log, "token_count": conv.get_token_count(session_id)})
 
 
 @app.delete("/api/memory/{engram_id}")
