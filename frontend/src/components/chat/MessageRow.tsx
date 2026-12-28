@@ -76,7 +76,7 @@ export function MessageRow({ msg, sessionId, selected, onToggle }: Props) {
           model={msg.model}
           persona={msg.persona}
           personaRole={msg.persona_role}
-          queryId={msg.id}
+          queryId={msg.query_id || msg.id}
           sessionId={sessionId}
           contextBiscuit={msg.context_biscuit}
         />
