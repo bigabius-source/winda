@@ -53,6 +53,7 @@ class BaseTool(Participant):
         self._request_subject = request_subject
         self._state = ToolState.IDLE
         self._active_query_id = ""
+        self._active_session_id = ""
 
     def _build_schema(self) -> dict:
         """Return the OpenAI-compatible function schema for this tool.
@@ -92,7 +93,7 @@ class BaseTool(Participant):
                 sources=sources or [],
             ),
             sender_id=self.id,
-            metadata={"query_id": self._active_query_id} if self._active_query_id else None,
+            metadata={k: v for k, v in {"query_id": self._active_query_id, "session_id": self._active_session_id}.items() if v} or None,
         )
 
     def _announce_schema(self) -> None:
