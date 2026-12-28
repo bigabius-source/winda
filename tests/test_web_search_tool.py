@@ -219,7 +219,7 @@ class TestGoogleProvider:
             return_value="Google results",
         ) as google_search:
             result = tool._search("latest Ollama release")
-        google_search.assert_called_once_with("latest Ollama release", 3, 5)
+        google_search.assert_called_once_with("latest Ollama release", 3, 5, 300, None)
         assert result == "Google results"
 
     def test_google_alias_uses_native_search_backend(self):
@@ -229,7 +229,7 @@ class TestGoogleProvider:
             return_value="Google results",
         ) as google_search:
             result = tool._search("test")
-        google_search.assert_called_once_with("test", 3, 5)
+        google_search.assert_called_once_with("test", 3, 5, 300, None)
         assert result == "Google results"
 
 

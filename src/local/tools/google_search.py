@@ -81,6 +81,26 @@ def _free_port() -> int:
         return int(sock.getsockname()[1])
 
 
+def _stop_browser() -> None:
+    global _PROCESS, _PORT
+    with _PROCESS_LOCK:
+        process = _PROCESS
+        _PROCESS = None
+        _PORT = None
+    if process is not None and process.poll() is None:
+        try:
+            process.terminate()
+            process.wait(timeout=4)
+        except Exception:
+            try:
+                process.kill()
+            except Exception:
+                pass
+
+
+atexit.register(_stop_browser)
+
+
 def _browser_endpoint(timeout: float = 12.0) -> str:
     global _PROCESS, _PORT
     with _PROCESS_LOCK:
