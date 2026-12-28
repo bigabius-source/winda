@@ -264,6 +264,21 @@ class TestHandleQuery:
         assert history[0] == {"role": "user", "content": "Who wrote Pride and Prejudice?", "query_id": "qid-1"}
         assert history[1] == {"role": "assistant", "content": "Jane Austen"}
 
+    def test_exhausting_tool_iterations_publishes_visible_error(self):
+        agent = _make_agent()
+        tc = [{"function": {"name": "web_search", "arguments": {"query": "repeat"}}}]
+        tool_resp = _make_ollama_response("", tool_calls=tc)
+        with patch.object(agent._ollama_client, "chat", side_effect=[tool_resp] * agent._max_tool_iters):
+            agent._handle_query(self._make_query_envelope("question", session_id="s-empty-answer"))
+
+        response = next(
+            call.args[0] for call in agent._pub.publish.call_args_list
+            if call.args[0].subject == "response.generation"
+        )
+        assert response.error is True
+        assert response.answer.startswith("[error:")
+        assert agent._conv.get_history("s-empty-answer")[-1]["content"].startswith("[error:")
+
     def test_tool_call_exchange_saved_in_history(self):
         """Tool calls and results from turn 1 must appear in history for turn 2."""
         agent = _make_agent()
