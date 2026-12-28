@@ -112,12 +112,12 @@ class ModelService(BaseService):
         model = gen_cfg.get("model") or (gen_cfg.get("models") or {}).get("default")
         if not model:
             raise ValueError("No generator model configured (expected model or models.default).")
+        cmp_cfg = get_config("compaction") or {}
         options = {
-            "num_ctx": gen_cfg.get("num_ctx_max") or gen_cfg.get("num_ctx") or 131072,
+            "num_ctx": cmp_cfg.get("num_ctx") or gen_cfg.get("num_ctx_max") or gen_cfg.get("num_ctx") or 16384,
             "temperature": gen_cfg.get("temperature", 1.0),
         }
         ollama_timeout = float(gen_cfg.get("ollama_timeout", 120))
-        cmp_cfg = get_config("compaction") or {}
         tail_turns: int = cmp_cfg["tail_turns"]
 
         history, history_revision = self._conv.get_history_snapshot(session_id)
