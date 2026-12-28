@@ -16,6 +16,7 @@ Old format ({session_id: [messages]}) is auto-migrated on load.
 from __future__ import annotations
 
 import json
+from contextlib import contextmanager
 import logging
 import os
 import time
@@ -103,6 +104,7 @@ class ConversationService:
                 Defaults to ``.conversation_history.json`` in the working dir.
         """
         self._lock = threading.RLock()
+        self._operation_locks: dict[str, threading.RLock] = {}
         self._revision_counter = 0
         self._revisions: dict[str, int] = {}
         self._sessions: OrderedDict[str, dict] = OrderedDict()
@@ -194,6 +196,17 @@ class ConversationService:
             }
             self._revisions[session_id] = self._next_revision()
         return self._sessions[session_id]
+
+    @contextmanager
+    def session_operation(self, session_id: str | None):
+        """Serialize generation and compaction for one session, not all sessions."""
+        if not session_id:
+            yield
+            return
+        with self._lock:
+            operation_lock = self._operation_locks.setdefault(session_id, threading.RLock())
+        with operation_lock:
+            yield
 
     # ------------------------------------------------------------------
     # Public API
@@ -369,6 +382,7 @@ class ConversationService:
             self._sessions.pop(session_id, None)
             self._revisions.pop(session_id, None)
             self._biscuits.pop(session_id, None)
+            self._operation_locks.pop(session_id, None)
             self._save()
 
     # ------------------------------------------------------------------
