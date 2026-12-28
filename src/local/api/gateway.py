@@ -322,7 +322,7 @@ async def get_session(session_id: str) -> JSONResponse:
             enriched.append({
                 "role": "assistant",
                 "content": final_content,
-                "query_id": pending_query_id,
+                "query_id": turn_query_id,
                 "model": msg.get("model"),
                 "prompt_tokens": msg.get("prompt_tokens"),
                 "groundedness": _derive_groundedness(tool_names),
