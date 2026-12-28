@@ -24,11 +24,12 @@ _proxy_backend_port = _ports.get("proxy_backend", 5571)
 
 # Participants connect their PUB socket here to publish via the proxy.
 PROXY_FRONTEND_ADDR = f"tcp://{_proxy_host}:{_proxy_frontend_port}"
-PROXY_FRONTEND_BIND_ADDR = f"tcp://0.0.0.0:{_proxy_frontend_port}"
+_proxy_bind_host = os.environ.get("LOCAL2_PROXY_BIND_HOST", "127.0.0.1")
+PROXY_FRONTEND_BIND_ADDR = f"tcp://{_proxy_bind_host}:{_proxy_frontend_port}"
 
 # Participants connect their SUB socket here to receive all bus traffic.
 PROXY_BACKEND_ADDR = f"tcp://{_proxy_host}:{_proxy_backend_port}"
-PROXY_BACKEND_BIND_ADDR = f"tcp://0.0.0.0:{_proxy_backend_port}"
+PROXY_BACKEND_BIND_ADDR = f"tcp://{_proxy_bind_host}:{_proxy_backend_port}"
 
 
 def make_participant_bus(subscriptions: list[str]) -> tuple[ZmqPublisher, ZmqSubscriber]:
