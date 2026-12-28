@@ -107,11 +107,25 @@ class TestFetch:
         assert "truncated" not in result
 
     def test_fetch_does_not_use_environment_proxies(self):
-        tool = _make_tool(max_chars=1000)
-        with patch("local.tools.web_fetch_tool._validate_url"), patch("local.tools.web_fetch_tool._stream") as mock_get:
-            mock_get.return_value = _make_http_response("<p>ok</p>")
-            tool._fetch("https://example.com")
-        assert mock_get.call_args.args[2] == pytest.approx(5)
+        from types import SimpleNamespace
+        from local.tools.web_fetch_tool import _PinnedNetworkBackend, _stream
+
+        client = MagicMock()
+        client.__enter__.return_value = client
+        client.stream.return_value.__enter__.return_value = MagicMock()
+        validated = SimpleNamespace(host="example.com", addresses=("93.184.216.34",))
+        with patch("httpx.HTTPTransport") as transport_factory, patch(
+            "httpx.Client", return_value=client
+        ) as client_factory:
+            with _stream("https://example.com", validated, 5):
+                pass
+        client_factory.assert_called_once_with(
+            transport=transport_factory.return_value, trust_env=False
+        )
+        assert isinstance(
+            transport_factory.return_value._pool._network_backend,
+            _PinnedNetworkBackend,
+        )
 
     def test_overall_deadline_stops_slow_drip_responses(self):
         tool = _make_tool(max_chars=1000)
