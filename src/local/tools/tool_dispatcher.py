@@ -51,13 +51,14 @@ class ToolDispatcher(Participant):
         """Dispatch a tool call and block for the result.
 
         Publishes tool.call.<name> and polls the persistent result subscriber
-        until this invocation's unique ID matches or tool_timeout expires.
+        until this invocation's unique ID matches or the effective per-call timeout expires.
 
         Args:
             name: Tool function name; normalized via _normalize() first.
             args: Tool arguments dict from the model's tool call.
             correlation_id: Parent query ID retained for API compatibility; each tool call gets a fresh internal ID.
             schemas: Current tool schema list; used for name normalization.
+            timeout: Optional per-tool timeout override in seconds.
 
         Returns:
             (result, timed_out): result is the tool output string;
