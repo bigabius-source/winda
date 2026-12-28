@@ -73,6 +73,9 @@ class WebFetchTool(BaseTool):
         logger.info("web_fetch_tool: max_chars=%s  timeout=%s", self._max_chars, self._timeout)
 
     def _handle_request(self, envelope: MessageEnvelope) -> None:
+        cfg = get_config(CONFIG_NAME) or {}
+        self._max_chars = int(cfg.get("max_chars", self._max_chars))
+        self._timeout = float(cfg.get("timeout", self._timeout))
         args: dict = envelope.payload.get("args", {})
         url: str = args.get("url", "")
         correlation_id = envelope.correlation_id
