@@ -10,6 +10,7 @@ Ollama-specific role/key strings out of the generator.
 from __future__ import annotations
 
 from dataclasses import dataclass
+import json
 
 
 @dataclass
@@ -28,12 +29,21 @@ class OllamaToolCall:
         """Parse from an Ollama SDK ToolCall object or a plain dict."""
         if isinstance(tc, dict):
             fn = tc.get("function") or {}
-            return cls(name=fn.get("name", ""), arguments=fn.get("arguments") or {})
-        fn = getattr(tc, "function", None)
-        return cls(
-            name=getattr(fn, "name", "") or "",
-            arguments=getattr(fn, "arguments", {}) or {},
-        )
+            name = fn.get("name", "") if isinstance(fn, dict) else ""
+            arguments = fn.get("arguments") if isinstance(fn, dict) else {}
+        else:
+            fn = getattr(tc, "function", None)
+            name = getattr(fn, "name", "") or ""
+            arguments = getattr(fn, "arguments", {})
+
+        if isinstance(arguments, str):
+            try:
+                arguments = json.loads(arguments)
+            except json.JSONDecodeError:
+                arguments = {}
+        if not isinstance(arguments, dict):
+            arguments = {}
+        return cls(name=name, arguments=arguments)
 
     def to_dict(self) -> dict:
         return {"function": {"name": self.name, "arguments": self.arguments}}
