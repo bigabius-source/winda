@@ -212,6 +212,54 @@ def test_google_redirect_resolves_relative_location_to_external_url():
     assert result == "https://example.com/relative"
 
 
+def test_opaque_google_redirect_is_captured_without_loading_destination():
+    class FakeRoute:
+        def __init__(self):
+            self.request = SimpleNamespace(url="https://example.com/final")
+            self.aborted = False
+
+        async def abort(self):
+            self.aborted = True
+
+        async def continue_(self):
+            raise AssertionError("external redirect should be aborted")
+
+    class FakePage:
+        def __init__(self):
+            self.handler = None
+            self.route_obj = FakeRoute()
+
+        async def route(self, pattern, handler):
+            self.handler = handler
+
+        async def goto(self, *args, **kwargs):
+            await self.handler(self.route_obj)
+            raise RuntimeError("navigation aborted")
+
+        async def unroute(self, *args, **kwargs):
+            return None
+
+        async def close(self):
+            return None
+
+    class FakeRequest:
+        async def get(self, *args, **kwargs):
+            return SimpleNamespace(headers={})
+
+    class FakeContext:
+        request = FakeRequest()
+        async def new_page(self):
+            return page
+
+    page = FakePage()
+    result = asyncio.run(_resolve_google_redirect(
+        "https://www.google.com/goto?url=opaque-token",
+        FakeContext(),
+    ))
+    assert result == "https://example.com/final"
+    assert page.route_obj.aborted is True
+
+
 def test_browser_endpoint_recovers_saved_chromium_after_winda_restart(tmp_path, monkeypatch):
     profile = tmp_path / "google-browser-profile"
     profile.mkdir()
