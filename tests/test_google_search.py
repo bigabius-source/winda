@@ -106,6 +106,20 @@ def test_google_redirect_is_resolved_without_following_external_destination():
 
 
 
+def test_google_redirect_resolves_relative_location_to_external_url():
+    class RequestContext:
+        async def get(self, url, **kwargs):
+            return SimpleNamespace(
+                headers={"location": "/url?q=https%3A%2F%2Fexample.com%2Frelative"}
+            )
+
+    result = asyncio.run(_resolve_google_redirect(
+        "https://www.google.com/goto?source=web",
+        RequestContext(),
+    ))
+    assert result == "https://example.com/relative"
+
+
 def test_browser_endpoint_recovers_saved_chromium_after_winda_restart(tmp_path, monkeypatch):
     profile = tmp_path / "google-browser-profile"
     profile.mkdir()
