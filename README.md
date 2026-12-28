@@ -38,7 +38,7 @@ analyses, and results are not included in this public repository.
 
 **Full observability.** Thinking tokens, tool calls, memory retrievals, state machine transitions, and token counts are first-class visible artifacts in the UI — not stripped or discarded.
 
-**Google web search.** The default provider uses an installed, visible Chrome/Edge/Chromium browser over local CDP to read Google results without an API key. If Google shows a CAPTCHA, Winda brings the browser forward and waits for you to complete it; the same search then resumes. SearXNG remains available as an optional alternative.
+**Google web search.** The default provider uses an installed, visible Chrome/Edge/Chromium browser over local CDP to read Google results without an API key. If Google requests CAPTCHA, sign-in, or a consent choice, Winda brings the browser forward and waits for you to complete it; the same search then resumes. The dedicated browser profile persists between Winda runs, so you can sign in once and reuse that session. Google may still request verification. SearXNG remains available as an optional alternative.
 
 ---
 
