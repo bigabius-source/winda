@@ -91,3 +91,29 @@ def test_load_migrates_legacy_generator_context_and_prefill(tmp_path, monkeypatc
     assert config["num_ctx"] == 16384
     assert "post_tool_think_prefill" not in config
     assert config["temperature"] == 0.4
+
+
+
+def test_malformed_user_yaml_falls_back_to_valid_defaults(tmp_path, monkeypatch):
+    user = tmp_path / "user.yaml"
+    user.write_text("broken: [yaml", encoding="utf-8")
+    defaults = _write_yaml(tmp_path / "defaults.yaml", {"timeout": 30, "model": "fallback"})
+    monkeypatch.setattr(
+        "local.config_loader._config_search_paths",
+        lambda _name: [user, tmp_path / "missing.yaml", defaults],
+    )
+    ConfigManager.invalidate("broken_config")
+
+    assert ConfigManager.load("broken_config") == {"timeout": 30, "model": "fallback"}
+
+
+def test_config_save_uses_atomic_replace_and_leaves_no_temp_file(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCAL2_DATA_DIR", str(tmp_path / "user-data"))
+    config = {"model": "gemma4:e4b", "nested": {"enabled": True}}
+
+    ConfigManager.save("atomic_test", config)
+
+    config_dir = tmp_path / "user-data" / "config"
+    saved = config_dir / "atomic_test.yaml"
+    assert yaml.safe_load(saved.read_text(encoding="utf-8")) == config
+    assert list(config_dir.glob(".atomic_test.*.tmp")) == []
