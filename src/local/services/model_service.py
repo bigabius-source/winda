@@ -39,8 +39,9 @@ class ModelService(BaseService):
 
     CONFIG_NAME = "compaction"
 
-    def __init__(self, conversation_service: ConversationService) -> None:
+    def __init__(self, conversation_service: ConversationService, model: str | None = None) -> None:
         self._conv = conversation_service
+        self._model_override = model
         self._pub, self._sub = make_participant_bus([RESPONSE_GENERATION, COMPACTION_REQUEST])
 
     # ------------------------------------------------------------------
@@ -109,7 +110,7 @@ class ModelService(BaseService):
         corr_id = envelope.correlation_id or str(uuid.uuid4())
 
         gen_cfg = get_config("generator") or {}
-        model = gen_cfg.get("model") or (gen_cfg.get("models") or {}).get("default")
+        model = self._model_override or gen_cfg.get("model") or (gen_cfg.get("models") or {}).get("default")
         if not model:
             raise ValueError("No generator model configured (expected model or models.default).")
         cmp_cfg = get_config("compaction") or {}
