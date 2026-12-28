@@ -81,7 +81,13 @@ class WebSearchTool(BaseTool):
         if self._provider in ("noapi_google", "google", "google_browser"):
             # Use Google for only the first configured number of searches in one
             # GeneratorAgent query. Later tool calls in the same query use SearXNG.
-            use_google = not query_id or self._claim_google_slot(query_id)
+            # Without a parent query ID we cannot enforce the per-turn Google
+            # budget safely, so fail over to SearXNG rather than spend another
+            # untracked Google request.
+            if not query_id:
+                logger.warning("web_search: missing query_id; using SearXNG to preserve Google budget")
+                return self._searxng_search(query)
+            use_google = self._claim_google_slot(query_id)
             if not use_google:
                 logger.info("web_search: Google search budget used for query_id=%s; using SearXNG", query_id)
                 return self._searxng_search(query)
