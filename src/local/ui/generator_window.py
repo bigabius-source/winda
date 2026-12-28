@@ -3,7 +3,7 @@
 Shows: identity bar, live state + context fill, tool registry chips,
 collapsible system prompt, state transition log, and a peer registry stub.
 
-Pass publisher to enable the ⚙ settings panel (config/generator.yaml).
+Pass publisher to enable the ⚙ settings panel for local generator settings.
 Without a publisher the gear button is hidden and the window is read-only.
 
 Updated via update_status() (generator.status) and append_transition()
@@ -35,11 +35,10 @@ try:
 except ImportError as exc:
     raise RuntimeError("PySide6 is required.") from exc
 
+from local.api.settings_api import validate_section
+from local.config_loader import ConfigManager, get_config
 from local.protocol.messages import ConfigReload
 
-
-def _repo_root() -> Path:
-    return Path(__file__).resolve().parents[3]
 
 
 _STATE_COLORS: dict[str, str] = {
@@ -230,16 +229,19 @@ class GeneratorWindow(QWidget):
     def _save_settings(self) -> None:
         text = self._settings_editor.toPlainText()
         try:
-            yaml.safe_load(text)
-        except yaml.YAMLError as exc:
-            self._settings_status.setText(f"YAML error: {exc}")
+            config = yaml.safe_load(text) or {}
+            if not isinstance(config, dict):
+                raise ValueError("Configuration must be a YAML mapping.")
+            validate_section("generator", config)
+        except (yaml.YAMLError, ValueError) as exc:
+            self._settings_status.setText(f"Config error: {exc}")
             self._settings_status.setStyleSheet("color: #cc4444;")
             return
 
         reply = QMessageBox.question(
             self,
             "Save generator config",
-            "Save changes to config/generator.yaml?\n\nThe generator will reload the new settings.",
+            "Save changes to your local generator settings?\n\nThe generator will reload the new settings.",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
