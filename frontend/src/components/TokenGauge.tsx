@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { compactSession } from "../api/client";
 
 interface Props {
@@ -9,6 +9,16 @@ interface Props {
 export function TokenGauge({ tokenCount, sessionId }: Props) {
   const [compacting, setCompacting] = useState(false);
   const [status, setStatus] = useState<"idle" | "requested" | "failed">("idle");
+
+  useEffect(() => {
+    setStatus("idle");
+  }, [sessionId]);
+
+  useEffect(() => {
+    if (status !== "requested") return;
+    const timer = window.setTimeout(() => setStatus("idle"), 5000);
+    return () => window.clearTimeout(timer);
+  }, [status]);
 
   async function compact() {
     setCompacting(true);
