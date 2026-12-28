@@ -169,7 +169,11 @@ class TestHandleRequest:
     def test_correlation_id_preserved(self):
         tool = _make_tool()
         envelope = _make_request_envelope("test", correlation_id="abc-123")
-        tool._handle_request(envelope)
+        with patch("local.tools.web_search_tool.get_config", return_value={
+            "provider": "mock", "searxng_url": "http://localhost:8080",
+            "max_results": 3, "timeout": 5,
+        }):
+            tool._handle_request(envelope)
         result_env = tool._pub.publish.call_args[0][0]
         assert result_env.correlation_id == "abc-123"
 
