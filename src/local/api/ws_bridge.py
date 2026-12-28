@@ -149,7 +149,8 @@ def translate(envelope: MessageEnvelope) -> dict | None:
 
     if subject == TOOL_ACTIVITY_WEB_SEARCH:
         event = payload.get("event", "")
-        status = payload.get("status") or event
+        activity_data = payload.get("data") or {}
+        status = activity_data.get("status") or payload.get("status") or event
         if status in {
             "captcha_required", "google_sign_in_required", "google_consent_required",
             "search_resuming", "captcha_timeout",
@@ -157,7 +158,7 @@ def translate(envelope: MessageEnvelope) -> dict | None:
             return {
                 "type": "search_intervention",
                 "status": status,
-                "message": payload.get("message", ""),
+                "message": activity_data.get("message") or payload.get("message", ""),
                 "query_id": envelope.metadata.get("query_id") or query_id,
                 "session_id": envelope.metadata.get("session_id", ""),
             }
