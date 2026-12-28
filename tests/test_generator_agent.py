@@ -6,6 +6,8 @@ import pytest
 from local.agents.generator_actions import GeneratorAction
 from local.agents.generator_agent import GeneratorAgent
 from local.agents.generator_states import GeneratorState
+from local.protocol.envelope import MessageEnvelope
+from local.protocol.subjects import CRITIQUE
 from local.services.conversation_service import ConversationService
 
 
@@ -446,6 +448,65 @@ class TestPinnedFactsIsolation:
         assert "Bob private detail" not in alice_messages[0]["content"]
         assert "Bob private detail" in bob_messages[0]["content"]
         assert "Alice private detail" not in bob_messages[0]["content"]
+
+
+class TestSessionStateCaches:
+    def test_persona_cache_is_bounded_and_refreshes_recent_sessions(self, monkeypatch):
+        import local.agents.generator_agent as generator_module
+
+        monkeypatch.setattr(generator_module, "_MAX_SESSION_CACHE_ENTRIES", 2)
+        agent = _make_agent(system_prompt="You are helpful.{persona_clause}")
+        agent._remember_session_state(agent._active_persona, "s1", "persona-one")
+        agent._remember_session_state(agent._active_persona, "s2", "persona-two")
+
+        messages = agent._build_messages("hello", session_id="s1")
+        assert "persona-one" in messages[0]["content"]
+
+        agent._remember_session_state(agent._active_persona, "s3", "persona-three")
+
+        assert list(agent._active_persona) == ["s1", "s3"]
+        assert "s2" not in agent._active_persona
+
+    def test_critique_cache_is_bounded_and_refreshes_recent_sessions(self, monkeypatch):
+        import local.agents.generator_agent as generator_module
+
+        monkeypatch.setattr(generator_module, "_MAX_SESSION_CACHE_ENTRIES", 2)
+        agent = _make_agent(system_prompt="You are helpful.")
+        for session_id in ("s1", "s2"):
+            envelope = MessageEnvelope.create(
+                message_type="critique",
+                subject=CRITIQUE,
+                sender_id="critic",
+                payload={
+                    "score": 2,
+                    "feedback": f"feedback-{session_id}",
+                    "query": "question",
+                    "answer": "answer",
+                    "session_id": session_id,
+                    "query_id": f"query-{session_id}",
+                    "rubric_name": "quality",
+                },
+            )
+            agent._handle_critique(envelope)
+
+        agent._build_messages("next question", session_id="s1")
+        agent._handle_critique(MessageEnvelope.create(
+            message_type="critique",
+            subject=CRITIQUE,
+            sender_id="critic",
+            payload={
+                "score": 2,
+                "feedback": "feedback-s3",
+                "query": "question",
+                "answer": "answer",
+                "session_id": "s3",
+                "query_id": "query-s3",
+                "rubric_name": "quality",
+            },
+        ))
+
+        assert list(agent._last_critique) == ["s1", "s3"]
+        assert "s2" not in agent._last_critique
 
 
 class TestConfigReload:

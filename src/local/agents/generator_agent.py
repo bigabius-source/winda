@@ -13,6 +13,7 @@ import logging
 import math
 import socket
 import uuid
+from collections import OrderedDict
 from itertools import chain
 
 from local.agents.base_agent import BaseAgent
@@ -35,6 +36,8 @@ from local.tools.tool_dispatcher import ToolDispatcher
 from local.transport.bus_config import make_participant_bus
 
 logger = logging.getLogger(__name__)
+
+_MAX_SESSION_CACHE_ENTRIES = 50  # Keep session-scoped agent state in line with ConversationService.
 
 
 def _positive_float(value, default: float) -> float:
@@ -95,8 +98,8 @@ class GeneratorAgent(BaseAgent):
         self._tool_schemas: list = cfg.get("tools") or []
         self._instance_id: str = sys_cfg.get("instance_id") or socket.gethostname()
         self._token_count: int = 0
-        self._active_persona: dict[str, str] = {}   # session_id -> active persona mode
-        self._last_critique: dict[str, dict] = {}   # session_id -> {score, feedback, rubric_name}
+        self._active_persona: OrderedDict[str, str] = OrderedDict()  # session_id -> active persona mode
+        self._last_critique: OrderedDict[str, dict] = OrderedDict()  # session_id -> latest critique
         self._critique_inject_min_score: int = cfg.get("critique_inject_min_score", 5)
         self._capsule_feedback_chars: int = cfg.get("capsule_feedback_chars", 300)
         self._conv = conversation_service or ConversationService()
@@ -248,7 +251,7 @@ class GeneratorAgent(BaseAgent):
             if tc.get("tool") == "persona":
                 mode = (tc.get("args") or {}).get("mode", "")
                 if mode and session_id:
-                    self._active_persona[session_id] = mode
+                    self._remember_session_state(self._active_persona, session_id, mode)
 
         new_messages = [clean_for_history(m) for m in messages[initial_len - 1:]]
         for saved_message in new_messages:
@@ -331,6 +334,8 @@ class GeneratorAgent(BaseAgent):
             system_text = self._native_system_prompt
         else:
             active_persona = self._active_persona.get(session_id or "")
+            if active_persona is not None:
+                self._active_persona.move_to_end(session_id or "")
             persona_clause = f" Your current persona is {active_persona}." if active_persona else ""
             system_text = self._system_prompt.replace("{persona_clause}", persona_clause)
             if pinned_facts:
@@ -348,6 +353,8 @@ class GeneratorAgent(BaseAgent):
                     lines.append(line)
                 system_text += f"\n\n[Relevant prior sessions:]\n" + "\n".join(lines)
             critique = self._last_critique.get(session_id or "")
+            if critique is not None:
+                self._last_critique.move_to_end(session_id or "")
             if critique and critique["score"] < self._critique_inject_min_score:
                 system_text += (
                     f"\n\n[Feedback on your previous response"
@@ -612,11 +619,23 @@ class GeneratorAgent(BaseAgent):
         msg = CritiqueResult.from_envelope(envelope)
         if not msg.session_id or msg.score is None:
             return
-        self._last_critique[msg.session_id] = {
-            "score": msg.score,
-            "feedback": msg.feedback,
-            "rubric_name": msg.rubric_name,
-        }
+        self._remember_session_state(
+            self._last_critique,
+            msg.session_id,
+            {
+                "score": msg.score,
+                "feedback": msg.feedback,
+                "rubric_name": msg.rubric_name,
+            },
+        )
+
+    @staticmethod
+    def _remember_session_state(cache: OrderedDict, session_id: str, value) -> None:
+        """Store recent per-session state without retaining evicted sessions forever."""
+        cache[session_id] = value
+        cache.move_to_end(session_id)
+        while len(cache) > _MAX_SESSION_CACHE_ENTRIES:
+            cache.popitem(last=False)
 
     def _after_transition(self) -> None:
         self._publish_status()
