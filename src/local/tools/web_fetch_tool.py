@@ -83,6 +83,7 @@ class _PinnedNetworkBackend:
     def __init__(self, pinned: dict[str, tuple[str, ...]]) -> None:
         import httpcore
         self._backend = httpcore.SyncBackend()
+        self._connect_errors = (OSError, httpcore.ConnectError, httpcore.ConnectTimeout)
         self._pinned = {host.lower(): addresses for host, addresses in pinned.items()}
 
     def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
@@ -96,7 +97,7 @@ class _PinnedNetworkBackend:
                     address, port, timeout=timeout,
                     local_address=local_address, socket_options=socket_options,
                 )
-            except OSError as exc:
+            except self._connect_errors as exc:
                 last_error = exc
         raise last_error or OSError(f"Could not connect to validated addresses for {host!r}.")
 
