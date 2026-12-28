@@ -119,6 +119,23 @@ def _schemas_for_normalization():
 
 
 
+def test_execute_propagates_session_id_in_metadata(monkeypatch):
+    monkeypatch.setattr("local.participants.participant.get_config", lambda _name: {"id": "test"})
+    publisher = FakePublisher()
+    dispatcher = ToolDispatcher.__new__(ToolDispatcher)
+    dispatcher._tool_timeout = 30
+    dispatcher._pub = publisher
+    dispatcher._result_sub = FakeSubscriber([FakeResult("tool-call-id", "ok")])
+    dispatcher.execute(
+        "web_search", {"query": "q"}, "parent-query",
+        [{"function": {"name": "web_search"}}],
+        session_id="session-1",
+    )
+    assert publisher.messages[0][1]["metadata"] == {
+        "query_id": "parent-query", "session_id": "session-1",
+    }
+
+
 def test_execute_uses_per_call_timeout_override(monkeypatch):
     monkeypatch.setattr("local.participants.participant.get_config", lambda _name: {"id": "test"})
     dispatcher = ToolDispatcher.__new__(ToolDispatcher)
