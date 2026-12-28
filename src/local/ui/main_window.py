@@ -1036,15 +1036,15 @@ class MainWindow(QMainWindow):
             completed_calls: list[dict] = []
 
             def _collect_tool_calls(assistant_message: dict) -> None:
+                from local.agents.ollama_types import OllamaToolCall
+
                 for tool_call in assistant_message.get("tool_calls") or []:
-                    function = tool_call.get("function") or {}
-                    name = function.get("name", "")
+                    parsed_call = OllamaToolCall.from_any(tool_call)
+                    name = parsed_call.name
                     if not name:
                         continue
-                    raw_args = function.get("arguments") or {}
-                    args = raw_args if isinstance(raw_args, dict) else {}
                     pending_calls.append({
-                        "tool": name, "args": args, "result": "", "sources": [],
+                        "tool": name, "args": parsed_call.arguments, "result": "", "sources": [],
                     })
 
             _collect_tool_calls(msg)
