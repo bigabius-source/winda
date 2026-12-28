@@ -117,7 +117,7 @@ Each command shows a progress bar. Wait for it to say `success` before moving on
 
 LoCAL2 searches Google through an installed desktop Chrome, Edge, or Chromium browser using local CDP. Docker Desktop and SearXNG are not required. First-time setup does not download a bundled browser.
 
-Google may occasionally show a CAPTCHA or temporarily rate-limit searches. If a CAPTCHA appears, Winda brings its browser window to the foreground. Complete the check manually; the pending search waits and resumes automatically. Winda does not solve or bypass CAPTCHA challenges.
+Google may occasionally request CAPTCHA, sign-in, or a consent choice. Winda brings its browser window to the foreground and pauses the current search. Complete the requested step manually; the same search then resumes automatically. You can sign in to your Google account in this dedicated browser profile; the session is retained between Winda runs. Signing in may reduce repeated prompts but does not guarantee that Google will never ask for verification. Winda does not solve or bypass CAPTCHA challenges.
 
 ---
 
