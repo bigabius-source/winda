@@ -46,7 +46,12 @@ def write_section(name: str, data: dict[str, Any]) -> None:
     if not isinstance(data, dict):
         raise ValueError("Config section data must be an object.")
     validate_section(name, data)
-    merged = _deep_merge(dict(get_config(name) or {}), data)
+    patch = dict(data)
+    if name == "generator" and isinstance(patch.get("model"), str):
+        model_map = dict(patch.get("models") or {})
+        model_map.setdefault("default", patch["model"])
+        patch["models"] = model_map
+    merged = _deep_merge(dict(get_config(name) or {}), patch)
     validate_section(name, merged)
     ConfigManager.save(name, merged)
 
