@@ -8,8 +8,8 @@ Spawned reactively when tool.schema arrives on the bus.
 """
 from __future__ import annotations
 
-from datetime import datetime
 import yaml
+from datetime import datetime
 
 try:
     from PySide6.QtCore import Qt
@@ -28,8 +28,8 @@ try:
 except ImportError as exc:
     raise RuntimeError("PySide6 is required.") from exc
 
-from local.config_loader import ConfigManager, get_config
 from local.api.settings_api import validate_section
+from local.config_loader import ConfigManager, get_config
 from local.protocol.envelope import MessageEnvelope
 from local.protocol.messages import ConfigReload, ToolSchemaRequest
 
@@ -230,6 +230,8 @@ class BaseObservabilityWindow(QWidget):
         )
 
     def _save_settings(self) -> None:
+        if not self._config_name:
+            return
         text = self._editor.toPlainText()
         try:
             config = yaml.safe_load(text) or {}
