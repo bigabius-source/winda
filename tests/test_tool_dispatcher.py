@@ -116,3 +116,18 @@ def _schemas_for_normalization():
         {"function": {"name": "web_search"}},
         {"function": {"name": "web_fetch"}},
     ]
+
+
+
+def test_execute_uses_per_call_timeout_override(monkeypatch):
+    monkeypatch.setattr("local.participants.participant.get_config", lambda _name: {"id": "test"})
+    dispatcher = ToolDispatcher.__new__(ToolDispatcher)
+    dispatcher._tool_timeout = 30
+    dispatcher._pub = FakePublisher()
+    dispatcher._result_sub = FakeSubscriber([])
+    result, timed_out = dispatcher.execute(
+        "web_search", {"query": "slow"}, "query-1",
+        [{"function": {"name": "web_search"}}], timeout=0.1,
+    )
+    assert timed_out is True
+    assert "0.1s" in result
