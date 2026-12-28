@@ -4,6 +4,7 @@ from __future__ import annotations
 import ipaddress
 import logging
 import socket
+import time
 from urllib.parse import urljoin, urlsplit
 
 from local.config_loader import get_config
@@ -91,6 +92,7 @@ class WebFetchTool(BaseTool):
         from bs4 import BeautifulSoup
 
         current_url = url.strip()
+        deadline = time.monotonic() + self._timeout
         body = b""
         truncated = False
         content_type = ""
@@ -101,11 +103,14 @@ class WebFetchTool(BaseTool):
         max_body_bytes = max(4, self._max_chars * 4 + 4)
 
         for redirect_count in range(_MAX_REDIRECTS + 1):
+            remaining_timeout = deadline - time.monotonic()
+            if remaining_timeout <= 0:
+                raise TimeoutError(f"Web fetch exceeded overall timeout of {self._timeout}s.")
             _validate_url(current_url)
             with httpx.stream(
                 "GET",
                 current_url,
-                timeout=self._timeout,
+                timeout=remaining_timeout,
                 headers={"User-Agent": _USER_AGENT},
                 follow_redirects=False,
                 trust_env=False,
@@ -128,6 +133,8 @@ class WebFetchTool(BaseTool):
 
                 collected = bytearray()
                 for chunk in response.iter_bytes():
+                    if time.monotonic() >= deadline:
+                        raise TimeoutError(f"Web fetch exceeded overall timeout of {self._timeout}s.")
                     remaining = max_body_bytes - len(collected)
                     if len(chunk) > remaining:
                         collected.extend(chunk[:remaining])
