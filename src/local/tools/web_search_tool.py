@@ -90,8 +90,11 @@ class WebSearchTool(BaseTool):
                 or self._active_query_id
             )
             result = self._search(query, on_captcha=captcha_activity, query_id=str(query_id or ""))
-            sources = self._extract_sources(result)
-            result = "[BEGIN UNTRUSTED WEB SEARCH DATA]\n" + result + "\n[END UNTRUSTED WEB SEARCH DATA]"
+            if result.startswith("[error:"):
+                sources = []
+            else:
+                sources = self._extract_sources(result)
+                result = "[BEGIN UNTRUSTED WEB SEARCH DATA]\n" + result + "\n[END UNTRUSTED WEB SEARCH DATA]"
         except Exception as exc:
             logger.error("WebSearchTool: search failed for %r: %s", query, exc)
             result = f"[error: web_search failed: {exc}]"
