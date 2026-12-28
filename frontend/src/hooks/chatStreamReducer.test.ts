@@ -36,4 +36,33 @@ describe("chatStreamReducer", () => {
       assertInvariant(state);
     }
   });
+
+  it("attaches tool sources to the final message without duplicating them", () => {
+    const source = { type: "web" as const, snippet: "Example", source_file: "example.com" };
+    let state = initialChatStreamState;
+    state = chatStreamReducer(state, {
+      type: "query_sent",
+      message: { id: "q2", role: "user", content: "search" },
+    });
+    state = chatStreamReducer(state, {
+      type: "tool_result",
+      query_id: "q2",
+      tool: "web_search",
+      result: "found",
+      sources: [source],
+      ts: "2026-01-01T00:00:00Z",
+    });
+    state = chatStreamReducer(state, {
+      type: "response",
+      query_id: "q2",
+      answer: "Here is the result",
+      thinking: "",
+      tool_calls: [{ tool: "web_search", args: {}, result: "found", sources: [source] }],
+      session_id: "s1",
+      prompt_tokens: 10,
+    });
+
+    expect(state.messages[1].sources).toEqual([source]);
+  });
+
 });
