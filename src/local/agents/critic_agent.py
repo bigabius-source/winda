@@ -5,7 +5,7 @@ rubric from the tool_calls in the response (highest-priority tool wins), then
 calls configured Ollama model to produce an absolute quality score (1–5) and a feedback
 string. Publishes critique.result with the rubric_name used.
 
-Never blocks or raises: on Prometheus failure or score parse failure,
+Never blocks or raises: on the configured Ollama model failure or score parse failure,
 publishes critique.result with score=None so downstream consumers
 (MemoryAgent, UI) can treat null as "not graded" and continue normally.
 """
@@ -30,10 +30,10 @@ class CriticAgent(BaseAgent):
     """Post-generation quality observer.
 
     Grades every non-tool-call answer with an absolute score (1–5) via
-    Prometheus. Rubric is selected from a live registry built from tool.schema
+    the configured Ollama model. Rubric is selected from a live registry built from tool.schema
     announcements — the highest-priority tool called in the response wins.
     Falls back to the default rubric when no tool was called or no tool has
-    declared a rubric. Never raises — publishes score=None on any Prometheus
+    declared a rubric. Never raises — publishes score=None on any the configured Ollama model
     failure.
     """
 
@@ -154,14 +154,14 @@ class CriticAgent(BaseAgent):
         self._do_transition(CriticAction.RESET)
 
     def _grade(self, query: str, answer: str, rubric: str) -> tuple[int | None, str]:
-        """Call Prometheus absolute grading. Returns (score_or_None, feedback_text)."""
+        """Call the configured Ollama model absolute grading. Returns (score_or_None, feedback_text)."""
         prompt = self._grade_prompt.format(query=query, answer=answer, rubric=rubric)
         text, _ = self._llm.chat(
             [{"role": "user", "content": prompt}],
             options=self._options,
         )
         if not text:
-            logger.warning("CriticAgent: Prometheus returned empty response")
+            logger.warning("CriticAgent: the configured Ollama model returned empty response")
             return None, ""
 
         m = re.search(r'\[RESULT\]\s*([1-5])', text)
