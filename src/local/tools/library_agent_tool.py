@@ -44,6 +44,8 @@ class LibraryAgentTool(BaseTool):
     CONFIG_NAME = "librarian"
 
     def __init__(self, document_service: DocumentService | None = None) -> None:
+        cfg = get_config("librarian") or {}
+        self._ollama_client = ollama.Client(timeout=float(cfg.get("ollama_timeout", 120)))
         self._docs = document_service or DocumentService()
         self._clear_uploads()
         super().__init__(TOOL_CALL_CONSULT_LIBRARIAN)
@@ -306,7 +308,7 @@ class LibraryAgentTool(BaseTool):
         if cfg is None:
             cfg = get_config("librarian") or {}
         try:
-            response = ollama.chat(
+            response = self._ollama_client.chat(
                 model=cfg.get("model", ""),
                 messages=[{"role": "user", "content": prompt}],
                 stream=False,
