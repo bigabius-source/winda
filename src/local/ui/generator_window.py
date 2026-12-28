@@ -12,7 +12,6 @@ Updated via update_status() (generator.status) and append_transition()
 from __future__ import annotations
 
 from datetime import datetime
-from pathlib import Path
 
 import yaml
 
@@ -173,13 +172,15 @@ class GeneratorWindow(QWidget):
         self._gear_btn.setVisible(True)
 
     def _show_settings(self) -> None:
-        config_path = _repo_root() / "config" / "generator.yaml"
-        try:
-            self._settings_editor.setPlainText(
-                config_path.read_text(encoding="utf-8")
+        config = get_config("generator")
+        self._settings_editor.setPlainText(
+            yaml.safe_dump(
+                config,
+                allow_unicode=True,
+                default_flow_style=False,
+                sort_keys=False,
             )
-        except FileNotFoundError:
-            self._settings_editor.setPlainText("")
+        )
         self._settings_status.setText("")
         self._stack.setCurrentIndex(_SETTINGS_PAGE)
         self._back_btn.setVisible(True)
@@ -245,9 +246,8 @@ class GeneratorWindow(QWidget):
         if reply != QMessageBox.StandardButton.Yes:
             return
 
-        config_path = _repo_root() / "config" / "generator.yaml"
         try:
-            config_path.write_text(text, encoding="utf-8")
+            ConfigManager.save("generator", config)
         except OSError as exc:
             self._settings_status.setText(f"Write error: {exc}")
             self._settings_status.setStyleSheet("color: #cc4444;")
