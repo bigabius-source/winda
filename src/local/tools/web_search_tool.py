@@ -2,7 +2,9 @@
 from __future__ import annotations
 
 import logging
+from collections import OrderedDict
 from datetime import date
+from threading import Lock
 
 from local.config_loader import get_config
 from local.protocol.envelope import MessageEnvelope
@@ -30,6 +32,9 @@ class WebSearchTool(BaseTool):
         self._max_results = int(cfg.get("max_results", 5))
         self._timeout = float(cfg.get("timeout", 30))
         self._captcha_timeout = float(cfg.get("manual_captcha_timeout", 300))
+        self._google_searches_per_query = max(1, int(cfg.get("google_searches_per_query", 1)))
+        self._google_query_lock = Lock()
+        self._google_queries_used: OrderedDict[str, None] = OrderedDict()
         super().__init__(TOOL_CALL_WEB_SEARCH)
         logger.info("web_search_tool: provider=%s max_results=%s", self._provider, self._max_results)
 
@@ -40,6 +45,9 @@ class WebSearchTool(BaseTool):
         self._max_results = int(cfg.get("max_results", self._max_results))
         self._timeout = float(cfg.get("timeout", self._timeout))
         self._captcha_timeout = float(cfg.get("manual_captcha_timeout", self._captcha_timeout))
+        self._google_searches_per_query = max(
+            1, int(cfg.get("google_searches_per_query", self._google_searches_per_query))
+        )
         args = envelope.payload.get("args", {})
         query = args.get("query") or args.get("queries") or ""
         if isinstance(query, list):
@@ -60,16 +68,46 @@ class WebSearchTool(BaseTool):
         self._publish_activity("result", {"result": result[:200]}, correlation_id)
         self._publish_result(result, correlation_id)
 
-    def _search(self, query: str, on_captcha=None) -> str:
+    def _search(self, query: str, on_captcha=None, query_id: str = "") -> str:
         if self._provider == "mock":
             return self._mock_search(query)
         if self._provider in ("noapi_google", "google", "google_browser"):
-            from local.tools.google_search import google_search
-            return google_search(query, self._max_results, self._timeout,
-                                 self._captcha_timeout, on_captcha)
+            # Use Google for only the first configured number of searches in one
+            # GeneratorAgent query. Later tool calls in the same query use SearXNG.
+            use_google = not query_id or self._claim_google_slot(query_id)
+            if not use_google:
+                logger.info("web_search: Google search budget used for query_id=%s; using SearXNG", query_id)
+                return self._searxng_search(query)
+            try:
+                from local.tools.google_search import google_search
+                return google_search(query, self._max_results, self._timeout,
+                                     self._captcha_timeout, on_captcha)
+            except Exception as google_exc:
+                logger.warning("Google search failed; trying SearXNG fallback: %s", google_exc)
+                try:
+                    fallback = self._searxng_search(query)
+                except Exception as fallback_exc:
+                    raise RuntimeError(
+                        f"Google search failed ({google_exc}); SearXNG fallback also failed ({fallback_exc})"
+                    ) from fallback_exc
+                return "[Search fallback: Google unavailable; results from SearXNG]\\n" + fallback
         if self._provider == "searxng":
             return self._searxng_search(query)
         raise ValueError(f"Unknown search provider: {self._provider!r}")
+
+    def _claim_google_slot(self, query_id: str) -> bool:
+        """Return True while this query still has its Google search allowance."""
+        with self._google_query_lock:
+            used = self._google_queries_used.get(query_id, 0)
+            if used >= self._google_searches_per_query:
+                self._google_queries_used.move_to_end(query_id)
+                return False
+            self._google_queries_used[query_id] = used + 1
+            self._google_queries_used.move_to_end(query_id)
+            # Bound memory if a long-running Winda process handles many queries.
+            while len(self._google_queries_used) > 512:
+                self._google_queries_used.popitem(last=False)
+            return True
 
     def _searxng_search(self, query: str) -> str:
         import httpx
