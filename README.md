@@ -1,6 +1,6 @@
 # LoCAL2
 
-Privacy-first local AI assistant. Gemma 4 runs on-device via [Ollama](https://ollama.com), and conversation history and memory stay local. When you use web search or fetch, the search query goes to the configured search provider (Google or local SearXNG) and requested URLs are fetched from their hosts.
+Privacy-first local AI assistant. Gemma 4 runs on-device via [Ollama](https://ollama.com), and conversation history and memory stay local. When you use web search or fetch, the search query is sent to Google or the configured local SearXNG instance (which may contact its upstream engines), and requested URLs are fetched from their hosts.
 
 Gemma is the orchestrator. It receives the raw user query and the full conversation history, then decides natively whether to search the web, recall episodic memory, fetch a URL, consult the document library, or answer directly. LoCAL2 provides the tools, memory infrastructure, quality-scoring loop, and observability layer — not the orchestration.
 
