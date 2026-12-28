@@ -86,7 +86,7 @@ class WebFetchTool(BaseTool):
             result = "[BEGIN UNTRUSTED WEB PAGE DATA]\n" + result + "\n[END UNTRUSTED WEB PAGE DATA]"
         except Exception as exc:
             logger.error("WebFetchTool: fetch failed for %r: %s", url, exc)
-            result = f"[web_fetch error: {exc}]"
+            result = f"[error: web_fetch failed: {exc}]"
         self._publish_activity("result", {"result": result[:200]}, correlation_id)
         self._publish_result(result, correlation_id)
 
