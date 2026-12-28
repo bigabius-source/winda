@@ -15,7 +15,6 @@ import logging
 import re
 from local.agents.base_agent import BaseAgent
 from local.agents.critic_actions import CriticAction
-from local.agents.critic_states import CriticState
 from local.agents.critic_transitions import CriticStateMachine
 from local.config_loader import get_config
 from local.protocol.envelope import MessageEnvelope
