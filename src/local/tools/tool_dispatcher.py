@@ -47,6 +47,7 @@ class ToolDispatcher(Participant):
         schemas: list,
         user_id: str = "default",
         timeout: float | None = None,
+        session_id: str = "",
     ) -> tuple[str, bool]:
         """Dispatch a tool call and block for the result.
 
