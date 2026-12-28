@@ -128,8 +128,8 @@ class ToolDispatcher(Participant):
             # Unrelated and late results are discarded. They cannot safely be
             # replayed because every invocation has its own unique ID.
 
-        logger.warning("ToolDispatcher: tool %r timed out after %gs", name, effective_timeout)
-        return f"[error: tool {name!r} timed out after {effective_timeout:g}s without a result]", True
+        logger.warning("ToolDispatcher: tool %r timed out after %.1fs", name, effective_timeout)
+        return f"[error: tool {name!r} timed out after {effective_timeout:.1f}s without a result]", True
 
     def _normalize(self, name: str, schemas: list) -> str:
         """Map hallucinated or variant tool names to registered schema names."""
