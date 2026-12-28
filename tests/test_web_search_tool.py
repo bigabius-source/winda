@@ -137,7 +137,7 @@ class TestSearXNGProvider:
 
     def test_search_tool_publishes_structured_sources(self):
         tool = _make_tool(provider="mock")
-        result_text = "1. Example page\\n   URL: https://example.com/page\\n   Example snippet"
+        result_text = "1. Example page\n   URL: https://example.com/page\n   Example snippet"
         with patch("local.tools.web_search_tool.get_config", return_value={
             "provider": "mock", "searxng_url": "http://localhost:8080",
             "max_results": 3, "timeout": 5,
@@ -154,9 +154,9 @@ class TestSearXNGProvider:
 
     def test_extracts_structured_sources_from_google_and_searxng_result_format(self):
         result = (
-            "[Search fallback]\\n"
-            "1. First page\\n   URL: https://example.com/one\\n   First snippet\\n\\n"
-            "2. Second page\\n   URL: https://example.org/two\\n   Second snippet"
+            "[Search fallback]\n"
+            "1. First page\n   URL: https://example.com/one\n   First snippet\n\n"
+            "2. Second page\n   URL: https://example.org/two\n   Second snippet"
         )
         sources = WebSearchTool._extract_sources(result)
         assert sources == [
