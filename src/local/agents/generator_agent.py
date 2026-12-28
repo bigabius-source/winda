@@ -36,8 +36,8 @@ from local.protocol.subjects import (
 from local.protocol.types import Attachment
 from local.services.conversation_service import ConversationService
 from local.tools.tool_dispatcher import ToolDispatcher, normalize_tool_name
-from local.transport.bus_config import PROXY_BACKEND_ADDR, make_participant_bus
-from local.transport.zmq_pubsub import ZmqSubscriber
+from local.transport.bus_config import PROXY_BACKEND_ADDR, PROXY_FRONTEND_ADDR, make_participant_bus
+from local.transport.zmq_pubsub import ZmqPublisher, ZmqSubscriber
 
 logger = logging.getLogger(__name__)
 
@@ -145,17 +145,29 @@ class GeneratorAgent(BaseAgent):
             self._dispatch_safely(envelope)
 
     def _listen_for_cancellations(self, ready_event: threading.Event) -> None:
-        """Listen independently so cancellation is received while generation blocks."""
-        sub = ZmqSubscriber(PROXY_BACKEND_ADDR, [QUERY_CANCELLED, TRANSPORT_PROBE], bind=False)
+        """Listen independently with a thread-owned publisher while generation blocks."""
+        sub = None
+        publisher = None
         try:
+            sub = ZmqSubscriber(
+                PROXY_BACKEND_ADDR,
+                [QUERY_CANCELLED, TRANSPORT_PROBE],
+                bind=False,
+            )
+            publisher = ZmqPublisher(PROXY_FRONTEND_ADDR, bind=False)
+            # Allow the PUB socket's connection and subscription propagation to settle.
+            time.sleep(0.1)
             probe_id = uuid.uuid4().hex
             probe = MessageEnvelope.create(
-                message_type="transport_probe", subject=TRANSPORT_PROBE,
-                sender_id=self.id, payload={}, correlation_id=probe_id,
+                message_type="transport_probe",
+                subject=TRANSPORT_PROBE,
+                sender_id=self.id,
+                payload={},
+                correlation_id=probe_id,
             )
             ready_deadline = time.monotonic() + 3.0
             while time.monotonic() < ready_deadline and not ready_event.is_set():
-                self._pub.publish(probe)
+                publisher.publish(probe)
                 message = sub.receive_with_timeout(100)
                 if message is None:
                     continue
@@ -172,8 +184,14 @@ class GeneratorAgent(BaseAgent):
                     self._handle_query_cancelled(message)
         except Exception:
             logger.exception("GeneratorAgent: cancellation listener failed")
+            ready_event.set()
         finally:
-            sub.close()
+            try:
+                if publisher is not None:
+                    publisher.close()
+            finally:
+                if sub is not None:
+                    sub.close()
 
     def _handle_query_cancelled(self, envelope: MessageEnvelope) -> None:
         query_id = str(envelope.payload.get("query_id") or envelope.correlation_id or "")

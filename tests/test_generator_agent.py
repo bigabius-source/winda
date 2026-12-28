@@ -1,5 +1,6 @@
 """Unit tests for GeneratorAgent — no live Ollama required."""
 
+import threading
 from unittest.mock import MagicMock, patch
 import pytest
 
@@ -7,7 +8,7 @@ from local.agents.generator_actions import GeneratorAction
 from local.agents.generator_agent import GeneratorAgent
 from local.agents.generator_states import GeneratorState
 from local.protocol.envelope import MessageEnvelope
-from local.protocol.subjects import CRITIQUE, QUERY_CANCELLED
+from local.protocol.subjects import CRITIQUE, QUERY_CANCELLED, TRANSPORT_PROBE
 from local.services.conversation_service import ConversationService
 
 
@@ -692,3 +693,66 @@ def test_build_messages_folds_current_and_legacy_compaction_summaries_into_syste
         and (message.get("content") or "").startswith("[SUMMARY]")
         for message in messages
     )
+
+
+
+def test_cancellation_listener_uses_a_thread_owned_publisher(monkeypatch):
+    agent = GeneratorAgent.__new__(GeneratorAgent)
+    agent.id = "generator-test"
+    agent._pub = MagicMock()
+    agent._handle_query_cancelled = MagicMock()
+
+    class FakePublisher:
+        def __init__(self):
+            self.messages = []
+            self.closed = False
+
+        def publish(self, message):
+            self.messages.append(message)
+
+        def close(self):
+            self.closed = True
+
+    publisher = FakePublisher()
+
+    class FakeSubscriber:
+        def __init__(self):
+            self.calls = 0
+            self.closed = False
+
+        def receive_with_timeout(self, _timeout_ms):
+            self.calls += 1
+            if self.calls == 1:
+                probe = publisher.messages[0]
+                return MessageEnvelope.create(
+                    message_type="transport_probe",
+                    subject=TRANSPORT_PROBE,
+                    sender_id="proxy",
+                    payload={},
+                    correlation_id=probe.correlation_id,
+                )
+            raise RuntimeError("stop listener test")
+
+        def close(self):
+            self.closed = True
+
+    subscriber = FakeSubscriber()
+    monkeypatch.setattr(
+        "local.agents.generator_agent.ZmqSubscriber",
+        lambda *args, **kwargs: subscriber,
+    )
+    monkeypatch.setattr(
+        "local.agents.generator_agent.ZmqPublisher",
+        lambda *args, **kwargs: publisher,
+    )
+    monkeypatch.setattr("local.agents.generator_agent.time.sleep", lambda _seconds: None)
+    ready = threading.Event()
+
+    agent._listen_for_cancellations(ready)
+
+    assert ready.is_set()
+    assert len(publisher.messages) == 1
+    assert publisher.messages[0].subject == TRANSPORT_PROBE
+    agent._pub.publish.assert_not_called()
+    assert publisher.closed is True
+    assert subscriber.closed is True
