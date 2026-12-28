@@ -34,6 +34,11 @@ class WebSearchTool(BaseTool):
         logger.info("web_search_tool: provider=%s  max_results=%s", self._provider, self._max_results)
 
     def _handle_request(self, envelope: MessageEnvelope) -> None:
+        cfg = get_config(CONFIG_NAME) or {}
+        self._provider = cfg.get("provider", self._provider)
+        self._searxng_url = cfg.get("searxng_url", self._searxng_url)
+        self._max_results = int(cfg.get("max_results", self._max_results))
+        self._timeout = float(cfg.get("timeout", self._timeout))
         args: dict = envelope.payload.get("args", {})
         query = args.get("query") or args.get("queries") or ""
         if isinstance(query, list):
