@@ -197,6 +197,18 @@ export function chatStreamReducer(
       };
     }
 
+    case "search_intervention":
+      return { ...state, toast: action.message || action.status };
+
+    case "compaction_result":
+      return {
+        ...state,
+        tokenCount: action.error ? state.tokenCount : (action.tokens_after || state.tokenCount),
+        toast: action.error
+          ? `✗ Context compaction failed: ${action.error}`
+          : `✓ Context compacted: ${action.tokens_before.toLocaleString()} → ${action.tokens_after.toLocaleString()} tokens`,
+      };
+
     case "context_updated": {
       const notice: ChatMessage = {
         id: `ctx-${Date.now()}`,
