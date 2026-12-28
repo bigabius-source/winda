@@ -523,18 +523,7 @@ class TestPinnedLegacyDeduplication:
 
 class TestPinnedMigrationWithRealChroma:
     def test_legacy_fact_is_reused_after_migration(self, tmp_path):
-        import chromadb
-
         collection_name = "pinned_migration_test"
-        chroma_client = chromadb.PersistentClient(path=str(tmp_path))
-        collection = chroma_client.get_or_create_collection(name=collection_name)
-        collection.add(
-            ids=["legacy-pinned-id"],
-            documents=["same legacy fact"],
-            embeddings=[FAKE_EMBEDDING],
-            metadatas=[{"type": "pinned", "fact": "same legacy fact", "reason": "old"}],
-        )
-
         ollama_client = MagicMock()
         ollama_client.embeddings.return_value = {"embedding": FAKE_EMBEDDING}
         with patch("local.services.memory_service.ollama.Client", return_value=ollama_client):
@@ -542,6 +531,14 @@ class TestPinnedMigrationWithRealChroma:
                 chroma_path=str(tmp_path),
                 collection_name=collection_name,
             )
+            collection = service._collection
+            collection.add(
+                ids=["legacy-pinned-id"],
+                documents=["same legacy fact"],
+                embeddings=[FAKE_EMBEDDING],
+                metadatas=[{"type": "pinned", "fact": "same legacy fact", "reason": "old"}],
+            )
+            service._migrate_legacy_user_ids()
             service.write_pinned("same legacy fact", user_id="default")
 
         assert service.list_pinned(user_id="default") == [
