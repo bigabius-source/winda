@@ -2,7 +2,7 @@
 
 Subscribes to response.generation. For each answer, resolves the evaluation
 rubric from the tool_calls in the response (highest-priority tool wins), then
-calls Prometheus to produce an absolute quality score (1–5) and a feedback
+calls configured Ollama model to produce an absolute quality score (1–5) and a feedback
 string. Publishes critique.result with the rubric_name used.
 
 Never blocks or raises: on Prometheus failure or score parse failure,
@@ -39,7 +39,7 @@ class CriticAgent(BaseAgent):
 
     CONFIG_NAME = "critic"
 
-    def __init__(self, llm: OllamaBackend | None = None) -> None:
+    def __init__(self, llm: OllamaBackend | None = None, model: str | None = None) -> None:
         """Initialize the CriticAgent.
 
         Config keys read from ``config/critic.yaml``: ``model``, ``rubric``,
@@ -47,10 +47,11 @@ class CriticAgent(BaseAgent):
         ``temperature``, ``grade_timeout``.
 
         Args:
-            llm: Injected for testing; defaults to Prometheus ``OllamaBackend`` from config.
+            llm: Injected for testing; defaults to the configured Ollama backend.
+            model: Optional startup override, matching the main ``--model`` selection.
         """
         cfg = get_config("critic")
-        model: str = cfg["model"]
+        model = model or cfg["model"]
         self._rubrics: dict[str, str] = {
             "realistic":    (cfg.get("rubric") or "").strip(),
             "style":        (cfg.get("style_rubric") or "").strip(),
