@@ -52,7 +52,8 @@ export default function App() {
 
   const [input, setInput] = useState("");
   const [attachments, setAttachments] = useState<Attachment[]>([]);
-  const inputRef = useRef<HTMLTextAreaElement>(null);\n  const lastRequestedSessionRef = useRef<string | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const lastRequestedSessionRef = useRef<string | null>(null);
   const bottomRef = useAutoScroll([messages, streaming?.thinking, streaming?.active_tool]);
 
   function handleSubmit() {
