@@ -122,7 +122,7 @@ def _stream(url: str, validated: _ValidatedURL, remaining_timeout: float):
     transport._pool._network_backend = _PinnedNetworkBackend({
         validated.host: validated.addresses,
     })
-    read_timeout = min(remaining_timeout, 0.5)
+    read_timeout = min(remaining_timeout, 2.0)
     timeout = httpx.Timeout(
         connect=remaining_timeout,
         read=read_timeout,
