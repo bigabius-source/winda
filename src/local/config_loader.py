@@ -95,7 +95,9 @@ class ConfigManager:
                 if name == "generator" and isinstance(layer.get("model"), str):
                     layer_models = layer.get("models")
                     if not isinstance(layer_models, dict) or not layer_models.get("default"):
-                        config.setdefault("models", {})["default"] = layer["model"]
+                        if not isinstance(config.get("models"), dict):
+                            config["models"] = {}
+                        config["models"]["default"] = layer["model"]
             else:
                 logger.warning("Ignoring config %s: expected a YAML mapping, got %s", path, type(layer).__name__)
 
