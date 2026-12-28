@@ -81,7 +81,7 @@ class ConfigManager:
                     layer = yaml.safe_load(f) or {}
             except FileNotFoundError:
                 continue
-            except (OSError, yaml.YAMLError) as exc:
+            except (OSError, UnicodeError, yaml.YAMLError) as exc:
                 logger.warning(
                     "Ignoring unreadable config %s; falling back to lower-priority settings: %s",
                     path,
