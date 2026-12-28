@@ -34,7 +34,7 @@ class WebSearchTool(BaseTool):
         self._captcha_timeout = float(cfg.get("manual_captcha_timeout", 300))
         self._google_searches_per_query = max(1, int(cfg.get("google_searches_per_query", 1)))
         self._google_query_lock = Lock()
-        self._google_queries_used: OrderedDict[str, None] = OrderedDict()
+        self._google_queries_used: OrderedDict[str, int] = OrderedDict()
         super().__init__(TOOL_CALL_WEB_SEARCH)
         logger.info("web_search_tool: provider=%s max_results=%s", self._provider, self._max_results)
 
