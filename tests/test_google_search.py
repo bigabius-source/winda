@@ -337,6 +337,7 @@ def test_browser_endpoint_recovers_saved_chromium_after_winda_restart(tmp_path, 
     monkeypatch.setattr(google_search_module, "_PORT", None)
     monkeypatch.setattr(google_search_module, "_PID", None)
     monkeypatch.setattr(google_search_module, "_pid_is_running", lambda pid: pid == 12345)
+    monkeypatch.setattr(google_search_module, "_process_uses_profile", lambda pid, path: True)
     monkeypatch.setattr(google_search_module, "_cdp_is_alive", lambda port: port == 9222)
 
     endpoint = google_search_module._browser_endpoint()
@@ -345,3 +346,146 @@ def test_browser_endpoint_recovers_saved_chromium_after_winda_restart(tmp_path, 
     assert google_search_module._PROCESS is None
     assert google_search_module._PID == 12345
     assert google_search_module._PORT == 9222
+
+
+
+def test_process_uses_profile_requires_matching_command_line(tmp_path, monkeypatch):
+    profile = tmp_path / "google-browser-profile"
+    matching = f'chrome --user-data-dir="{profile}" --remote-debugging-port=9222'
+    monkeypatch.setattr(google_search_module, "_process_command_line", lambda pid: matching)
+    assert google_search_module._process_uses_profile(12345, profile) is True
+
+    monkeypatch.setattr(
+        google_search_module,
+        "_process_command_line",
+        lambda pid: "chrome --user-data-dir=/other/profile",
+    )
+    assert google_search_module._process_uses_profile(12345, profile) is False
+
+    monkeypatch.setattr(google_search_module, "_process_command_line", lambda pid: None)
+    assert google_search_module._process_uses_profile(12345, profile) is None
+
+
+def test_browser_endpoint_does_not_reuse_saved_pid_for_unrelated_process(tmp_path, monkeypatch):
+    profile = tmp_path / "google-browser-profile"
+    profile.mkdir()
+    state_path = profile / "winda-cdp.json"
+    state_path.write_text(json.dumps({"pid": 12345, "port": 9222}), encoding="utf-8")
+    monkeypatch.setattr(google_search_module, "get_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(google_search_module, "_PROCESS", None)
+    monkeypatch.setattr(google_search_module, "_PORT", None)
+    monkeypatch.setattr(google_search_module, "_PID", None)
+    monkeypatch.setattr(google_search_module, "_pid_is_running", lambda pid: pid == 12345)
+    monkeypatch.setattr(google_search_module, "_process_uses_profile", lambda pid, path: False)
+    monkeypatch.setattr(google_search_module, "_find_browser", lambda: "chrome")
+    monkeypatch.setattr(google_search_module, "_free_port", lambda: 9333)
+
+    class FakeProcess:
+        pid = 23456
+        def poll(self):
+            return None
+        def terminate(self):
+            return None
+        def wait(self, timeout=None):
+            return 0
+        def kill(self):
+            return None
+
+    process = FakeProcess()
+    monkeypatch.setattr(google_search_module.subprocess, "Popen", lambda *args, **kwargs: process)
+    monkeypatch.setattr(google_search_module, "_cdp_is_alive", lambda port: port == 9333)
+
+    assert google_search_module._browser_endpoint(timeout=0.5) == "http://127.0.0.1:9333"
+    assert google_search_module._PID == 23456
+    assert json.loads(state_path.read_text(encoding="utf-8")) == {"pid": 23456, "port": 9333}
+
+
+def test_stop_browser_does_not_signal_reused_unrelated_pid(tmp_path, monkeypatch):
+    profile = tmp_path / "google-browser-profile"
+    profile.mkdir()
+    (profile / "winda-cdp.json").write_text(
+        json.dumps({"pid": 12345, "port": 9222}), encoding="utf-8"
+    )
+    monkeypatch.setattr(google_search_module, "get_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(google_search_module, "_PROCESS", None)
+    monkeypatch.setattr(google_search_module, "_PORT", 9222)
+    monkeypatch.setattr(google_search_module, "_PID", 12345)
+    monkeypatch.setattr(google_search_module, "_pid_is_running", lambda pid: True)
+    monkeypatch.setattr(google_search_module, "_process_uses_profile", lambda pid, path: False)
+    monkeypatch.setattr(google_search_module, "_cdp_is_alive", lambda port: True)
+    calls = []
+    monkeypatch.setattr(google_search_module.os, "kill", lambda pid, sig: calls.append((pid, sig)))
+
+    google_search_module._stop_browser()
+
+    assert calls == []
+    assert not (profile / "winda-cdp.json").exists()
+
+
+
+def test_stop_browser_preserves_recovery_record_when_pid_ownership_is_unknown(tmp_path, monkeypatch):
+    profile = tmp_path / "google-browser-profile"
+    profile.mkdir()
+    state_path = profile / "winda-cdp.json"
+    state_path.write_text(json.dumps({"pid": 12345, "port": 9222}), encoding="utf-8")
+    monkeypatch.setattr(google_search_module, "get_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(google_search_module, "_PROCESS", None)
+    monkeypatch.setattr(google_search_module, "_PORT", 9222)
+    monkeypatch.setattr(google_search_module, "_PID", 12345)
+    monkeypatch.setattr(google_search_module, "_pid_is_running", lambda pid: True)
+    monkeypatch.setattr(google_search_module, "_process_uses_profile", lambda pid, path: None)
+    monkeypatch.setattr(google_search_module, "_cdp_is_alive", lambda port: True)
+    calls = []
+    monkeypatch.setattr(google_search_module.os, "kill", lambda pid, sig: calls.append((pid, sig)))
+
+    google_search_module._stop_browser()
+
+    assert calls == []
+    assert state_path.exists()
+
+
+def test_stop_browser_preserves_recovery_record_when_owned_browser_cdp_is_down(tmp_path, monkeypatch):
+    profile = tmp_path / "google-browser-profile"
+    profile.mkdir()
+    state_path = profile / "winda-cdp.json"
+    state_path.write_text(json.dumps({"pid": 12345, "port": 9222}), encoding="utf-8")
+    monkeypatch.setattr(google_search_module, "get_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(google_search_module, "_PROCESS", None)
+    monkeypatch.setattr(google_search_module, "_PORT", 9222)
+    monkeypatch.setattr(google_search_module, "_PID", 12345)
+    monkeypatch.setattr(google_search_module, "_pid_is_running", lambda pid: True)
+    monkeypatch.setattr(google_search_module, "_process_uses_profile", lambda pid, path: True)
+    monkeypatch.setattr(google_search_module, "_cdp_is_alive", lambda port: False)
+    calls = []
+    monkeypatch.setattr(google_search_module.os, "kill", lambda pid, sig: calls.append((pid, sig)))
+
+    google_search_module._stop_browser()
+
+    assert calls == []
+    assert state_path.exists()
+
+
+
+def test_browser_endpoint_fails_closed_if_saved_pid_ownership_changes_during_probe(tmp_path, monkeypatch):
+    profile = tmp_path / "google-browser-profile"
+    profile.mkdir()
+    state_path = profile / "winda-cdp.json"
+    state_path.write_text(json.dumps({"pid": 12345, "port": 9222}), encoding="utf-8")
+    monkeypatch.setattr(google_search_module, "get_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(google_search_module, "_PROCESS", None)
+    monkeypatch.setattr(google_search_module, "_PORT", None)
+    monkeypatch.setattr(google_search_module, "_PID", None)
+    monkeypatch.setattr(google_search_module, "_pid_is_running", lambda pid: True)
+    ownership_results = iter([True, None])
+    monkeypatch.setattr(
+        google_search_module,
+        "_process_uses_profile",
+        lambda pid, path: next(ownership_results),
+    )
+    monkeypatch.setattr(google_search_module, "_cdp_is_alive", lambda port: True)
+
+    with pytest.raises(RuntimeError, match="could not re-verify ownership"):
+        google_search_module._browser_endpoint()
+
+    assert state_path.exists()
+    assert google_search_module._PROCESS is None

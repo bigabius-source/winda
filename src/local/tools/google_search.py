@@ -107,6 +107,43 @@ def _cdp_is_alive(port: int) -> bool:
         return False
 
 
+def _process_command_line(pid: int) -> str | None:
+    """Read a process command line without assuming that a saved PID is ours."""
+    try:
+        if os.name == "nt":
+            result = subprocess.run(
+                [
+                    "powershell", "-NoProfile", "-NonInteractive", "-Command",
+                    f"$p = Get-CimInstance Win32_Process -Filter 'ProcessId = {int(pid)}'; "
+                    "if ($p) { $p.CommandLine }",
+                ],
+                capture_output=True, text=True, timeout=3, check=False,
+            )
+        elif Path("/proc").is_dir():
+            raw = Path(f"/proc/{int(pid)}/cmdline").read_bytes()
+            return raw.replace(bytes([0]), b" ").decode("utf-8", errors="replace").strip()
+        else:
+            result = subprocess.run(
+                ["ps", "-p", str(int(pid)), "-o", "command="],
+                capture_output=True, text=True, timeout=3, check=False,
+            )
+        if result.returncode != 0 or not result.stdout.strip():
+            return None
+        return result.stdout.strip()
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
+def _process_uses_profile(pid: int, profile: Path) -> bool | None:
+    """Return True/False for a matching Winda profile, None if unverifiable."""
+    command_line = _process_command_line(pid)
+    if not command_line:
+        return None
+    normalized_command = command_line.replace("\\", "/").replace('"', "").casefold()
+    normalized_profile = str(profile.absolute()).replace("\\", "/").casefold()
+    return "--user-data-dir" in normalized_command and normalized_profile in normalized_command
+
+
 def _stop_browser() -> None:
     global _PROCESS, _PORT, _PID
     with _PROCESS_LOCK:
@@ -114,6 +151,8 @@ def _stop_browser() -> None:
         _PROCESS = None
         _PORT = None
         _PID = None
+    profile = get_data_dir() / "google-browser-profile"
+    preserve_state = False
     if process is not None and process.poll() is None:
         try:
             process.terminate()
@@ -124,23 +163,40 @@ def _stop_browser() -> None:
                 process.wait(timeout=2)
             except Exception:
                 pass
-    elif pid is not None and port is not None and _pid_is_running(pid) and _cdp_is_alive(port):
-        # Chromium can survive a crashed Winda process. Only terminate the
-        # saved PID while its dedicated CDP endpoint is still alive.
+        preserve_state = process.poll() is None
+    elif pid is not None and _pid_is_running(pid):
+        ownership = _process_uses_profile(pid, profile)
+        if ownership is None:
+            # Keep the recovery record if ownership cannot be verified.
+            preserve_state = True
+        elif ownership and port is not None and _cdp_is_alive(port):
+            # A saved PID may have been reused. Never signal it unless its command
+            # line still identifies the dedicated Winda browser profile.
+            try:
+                os.kill(pid, signal.SIGTERM)
+                deadline = time.monotonic() + 4
+                while time.monotonic() < deadline and _pid_is_running(pid):
+                    time.sleep(0.1)
+                if (
+                    _pid_is_running(pid)
+                    and _process_uses_profile(pid, profile) is True
+                    and os.name != "nt"
+                ):
+                    os.kill(pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError, OSError):
+                pass
+            preserve_state = (
+                _pid_is_running(pid)
+                and _process_uses_profile(pid, profile) is not False
+            )
+        elif ownership:
+            # The browser still owns the profile even if its CDP endpoint is down.
+            preserve_state = True
+    if not preserve_state:
         try:
-            os.kill(pid, signal.SIGTERM)
-            deadline = time.monotonic() + 4
-            while time.monotonic() < deadline and _pid_is_running(pid):
-                time.sleep(0.1)
-            if _pid_is_running(pid) and os.name != "nt":
-                os.kill(pid, signal.SIGKILL)
-        except (ProcessLookupError, PermissionError, OSError):
+            (profile / "winda-cdp.json").unlink(missing_ok=True)
+        except OSError:
             pass
-    try:
-        (get_data_dir() / "google-browser-profile" / "winda-cdp.json").unlink(missing_ok=True)
-    except OSError:
-        pass
-
 
 atexit.register(_stop_browser)
 
@@ -164,15 +220,32 @@ def _browser_endpoint(timeout: float = 12.0) -> str:
             except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
                 state_path.unlink(missing_ok=True)
             else:
-                if _pid_is_running(saved_pid) and _cdp_is_alive(saved_port):
-                    _PID, _PORT = saved_pid, saved_port
-                    return f"http://127.0.0.1:{saved_port}"
                 if _pid_is_running(saved_pid):
-                    raise RuntimeError(
-                        "A previous Winda Chromium process still owns the browser profile "
-                        "but its CDP endpoint is unavailable. Close that Chromium window "
-                        "and restart Winda."
-                    )
+                    ownership = _process_uses_profile(saved_pid, profile)
+                    if ownership is None:
+                        raise RuntimeError(
+                            "Winda cannot verify ownership of the saved Chromium PID. "
+                            "Close the old browser manually before starting Google Search."
+                        )
+                    if ownership:
+                        cdp_alive = _cdp_is_alive(saved_port)
+                        # Recheck ownership after the network probe to narrow the
+                        # PID-reuse window before attaching to the saved endpoint.
+                        ownership_after_probe = _process_uses_profile(saved_pid, profile)
+                        if ownership_after_probe is None:
+                            raise RuntimeError(
+                                "Winda could not re-verify ownership of the saved Chromium PID. "
+                                "Close the old browser manually before starting Google Search."
+                            )
+                        if ownership_after_probe:
+                            if cdp_alive:
+                                _PID, _PORT = saved_pid, saved_port
+                                return f"http://127.0.0.1:{saved_port}"
+                            raise RuntimeError(
+                                "A previous Winda Chromium process still owns the browser profile "
+                                "but its CDP endpoint is unavailable. Close that Chromium window "
+                                "and restart Winda."
+                            )
                 state_path.unlink(missing_ok=True)
 
         if _PROCESS is None:
