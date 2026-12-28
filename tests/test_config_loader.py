@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import yaml
 import pytest
+from pathlib import Path
 
 from local.config_loader import ConfigManager
 
@@ -18,6 +19,16 @@ def _clear_config_cache():
 def _write_yaml(path, value):
     path.write_text(yaml.safe_dump(value, sort_keys=False), encoding="utf-8")
     return path
+
+
+def test_packaged_generator_defaults_match_repository_config():
+    root = Path(__file__).resolve().parents[1]
+    repo_config = yaml.safe_load((root / "config" / "generator.yaml").read_text(encoding="utf-8"))
+    packaged_defaults = yaml.safe_load(
+        (root / "src" / "local" / "defaults" / "generator.yaml").read_text(encoding="utf-8")
+    )
+
+    assert packaged_defaults == repo_config
 
 
 def test_load_deep_merges_defaults_repository_and_user_config(tmp_path, monkeypatch):
