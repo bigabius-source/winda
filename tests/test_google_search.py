@@ -260,6 +260,35 @@ def test_opaque_google_redirect_is_captured_without_loading_destination():
     assert page.route_obj.aborted is True
 
 
+def test_browser_endpoint_stops_owned_process_when_cdp_startup_times_out(tmp_path, monkeypatch):
+    class FakeProcess:
+        def __init__(self):
+            self.terminated = False
+        def poll(self):
+            return None
+        def terminate(self):
+            self.terminated = True
+        def wait(self, timeout=None):
+            return 0
+        def kill(self):
+            self.terminated = True
+
+    process = FakeProcess()
+    monkeypatch.setattr(google_search_module, "get_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(google_search_module, "_PROCESS", process)
+    monkeypatch.setattr(google_search_module, "_PORT", 9222)
+    monkeypatch.setattr(google_search_module, "_PID", 12345)
+    monkeypatch.setattr(google_search_module, "_cdp_is_alive", lambda port: False)
+
+    with pytest.raises(TimeoutError, match="Winda-owned browser process was stopped"):
+        google_search_module._browser_endpoint(timeout=0)
+
+    assert process.terminated is True
+    assert google_search_module._PROCESS is None
+    assert google_search_module._PORT is None
+    assert google_search_module._PID is None
+
+
 def test_browser_endpoint_recovers_saved_chromium_after_winda_restart(tmp_path, monkeypatch):
     profile = tmp_path / "google-browser-profile"
     profile.mkdir()
