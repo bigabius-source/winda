@@ -103,6 +103,22 @@ export interface LibraryIngestedEvent {
   error: string;
 }
 
+export interface SearchInterventionEvent {
+  type: "search_intervention";
+  status: string;
+  message: string;
+  query_id: string;
+}
+
+export interface CompactionResultEvent {
+  type: "compaction_result";
+  session_id: string;
+  tokens_before: number;
+  tokens_after: number;
+  summary: string;
+  error: string;
+}
+
 export interface ContextUpdatedEvent {
   type: "context_updated";
   fact: string;
@@ -126,7 +142,9 @@ export type GatewayEvent =
   | LibraryIngestStartedEvent
   | LibraryIngestedEvent
   | ContextUpdatedEvent
-  | AgentStateEvent;
+  | AgentStateEvent
+  | SearchInterventionEvent
+  | CompactionResultEvent;
 
 // A processed file attachment ready to send to the generator.
 export interface Attachment {
