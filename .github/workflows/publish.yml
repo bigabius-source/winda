@@ -20,6 +20,12 @@ jobs:
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
+      - name: Run Python tests and critical static checks
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install -e ".[dev]"
+          python -m pytest -q
+          python -m ruff check --select F821,F822,F823,F811 src tests
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
@@ -38,6 +44,9 @@ jobs:
           python -c "import shutil; shutil.copytree('frontend/dist', 'src/local/api/static', dirs_exist_ok=True)"
           python -m build
           python -c "import glob, os, tomllib, zipfile, yaml; version=tomllib.load(open('pyproject.toml','rb'))['project']['version']; tag=os.environ['GITHUB_REF_NAME'].removeprefix('v'); assert tag==version, f'Tag {tag} does not match project version {version}'; p=glob.glob('dist/*.whl')[0]; z=zipfile.ZipFile(p); names=set(z.namelist()); assert 'local/api/static/index.html' in names, 'Wheel is missing the built frontend'; required=['datetime','location','search_memory','semantic_scholar']; configs={n:yaml.safe_load(z.read(f'local/defaults/{n}.yaml')) or {} for n in required}; broken=[n for n,c in configs.items() if not isinstance(c.get('schema'),dict)]; assert not broken, f'Wheel tool schemas missing: {broken}'; print(f'Release artifact verified: {p}')"
+      - name: Install release wheel in isolation and exercise first-run defaults
+        run: |
+          python -c "import glob, os, subprocess, sys; subprocess.check_call([sys.executable, '-m', 'venv', '.wheel-venv']); py=os.path.join('.wheel-venv', 'Scripts', 'python.exe') if os.name == 'nt' else '.wheel-venv/bin/python'; wheel=glob.glob('dist/*.whl')[0]; subprocess.check_call([py, '-m', 'pip', 'install', wheel]); env={**os.environ, 'LOCAL2_DATA_DIR': os.path.join(os.environ['RUNNER_TEMP'], 'local2-wheel-smoke')}; subprocess.check_call([py, os.path.abspath('tests/wheel_smoke.py')], cwd=os.environ['RUNNER_TEMP'], env=env)"
       - name: Upload distributions
         uses: actions/upload-artifact@v4
         with:
