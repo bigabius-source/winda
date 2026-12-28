@@ -244,6 +244,7 @@ class GeneratorAgent(BaseAgent):
                 sender_id=self.id, correlation_id=correlation_id, session_id=session_id or "",
                 user_id=user_id,
             )
+            self._active_model = self._model
             self._do_transition(GeneratorAction.RESET)
             return
 

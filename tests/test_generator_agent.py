@@ -586,6 +586,25 @@ class TestInterruptedGeneration:
             {"role": "user", "content": "question", "query_id": "qid-1"},
         ]
 
+    def test_vision_model_is_reset_after_generation_failure(self):
+        agent = _make_agent()
+        agent._models["vision"] = "test-vision-model"
+        envelope = TestHandleQuery()._make_query_envelope("describe this image", session_id="s-vision-fail")
+        envelope.payload["attachments"] = [
+            {"type": "image", "name": "image.png", "data": "aGVsbG8="}
+        ]
+
+        with patch.object(agent._ollama_client, "chat", side_effect=RuntimeError("vision model unavailable")):
+            agent._handle_query(envelope)
+
+        response = next(
+            call.args[0] for call in agent._pub.publish.call_args_list
+            if call.args[0].subject == "response.generation"
+        )
+        assert response.model == "test-vision-model"
+        assert response.error is True
+        assert agent._active_model == agent._model
+
     def test_tool_dispatch_exception_is_saved_as_tool_result(self):
         agent = _make_agent()
         tc = [{"function": {"name": "lookup", "arguments": {}}}]
