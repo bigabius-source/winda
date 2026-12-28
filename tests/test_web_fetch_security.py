@@ -76,3 +76,15 @@ def test_rejects_mixed_public_and_private_dns_answers(monkeypatch):
     )
     with pytest.raises(ValueError, match="Private, loopback"):
         _validate_url("https://rebind.example/")
+
+
+
+def test_httpx_transport_accepts_pinned_network_backend():
+    import httpx
+    from local.tools.web_fetch_tool import _PinnedNetworkBackend
+
+    transport = httpx.HTTPTransport(trust_env=False)
+    pinned = _PinnedNetworkBackend({"example.com": ("93.184.216.34",)})
+    transport._pool._network_backend = pinned
+    assert transport._pool._network_backend is pinned
+    transport.close()
