@@ -9,15 +9,14 @@ from __future__ import annotations
 
 import asyncio
 import atexit
-import json
 import logging
 import os
 import shutil
 import socket
 import subprocess
 import threading
-from concurrent.futures import ThreadPoolExecutor
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
 from urllib.parse import parse_qs, urlencode, urlparse
