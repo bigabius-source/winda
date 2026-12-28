@@ -281,7 +281,7 @@ class ConversationService:
             result.append({
                 "session_id": sid,
                 "title": entry.get("title") or "(no title)",
-                "message_count": len(entry.get("messages", [])),
+                "message_count": len(entry.get("transcript", entry.get("messages", []))),
                 "started_at": entry.get("started_at", 0.0),
                 "last_active": entry.get("last_active", 0.0),
             })
