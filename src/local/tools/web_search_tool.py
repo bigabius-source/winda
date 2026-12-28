@@ -188,26 +188,44 @@ class WebSearchTool(BaseTool):
 
     def _searxng_search(self, query: str) -> str:
         import httpx
-        resp = httpx.get(f"{self._searxng_url}/search",
-                         params={"q": query, "format": "json"},
-                         timeout=self._timeout)
+        resp = httpx.get(
+            f"{self._searxng_url}/search",
+            params={"q": query, "format": "json"},
+            timeout=self._timeout,
+            trust_env=False,
+        )
         resp.raise_for_status()
         payload = resp.json()
         if not isinstance(payload, dict):
             raise RuntimeError("SearXNG returned an invalid JSON response.")
         results = payload.get("results") or []
         unresponsive = payload.get("unresponsive_engines") or []
-        if not results and unresponsive:
-            details = "; ".join(
-                f"{engine}: {reason}" if reason else str(engine)
-                for engine, reason, *_ in unresponsive
-                if isinstance(engine, str)
-            ) or str(unresponsive)
-            raise RuntimeError(f"SearXNG returned no results because engines are unavailable: {details}")
+
+        unavailable = []
+        for entry in unresponsive:
+            if isinstance(entry, dict):
+                engine = entry.get("engine") or entry.get("name") or "unknown engine"
+                reason = entry.get("error") or entry.get("reason") or ""
+            elif isinstance(entry, (list, tuple)):
+                engine = entry[0] if entry else "unknown engine"
+                reason = entry[1] if len(entry) > 1 else ""
+            else:
+                engine, reason = str(entry), ""
+            unavailable.append(f"{engine}: {reason}" if reason else str(engine))
+
+        service_error = payload.get("error") or payload.get("errors")
+        if not results and (unavailable or service_error):
+            details = "; ".join(unavailable) or str(service_error)
+            raise RuntimeError(f"SearXNG returned no results: {details}")
         results = results[:self._max_results]
         if not results:
             return f"[{date.today()}] No results found for: {query}"
         lines = [f"[{date.today()}] Web search: {query}\n"]
+        if unavailable:
+            lines.append(
+                "[Warning: some SearXNG engines were unavailable: "
+                + "; ".join(unavailable) + "]"
+            )
         for i, item in enumerate(results, 1):
             lines.append(f"{i}. {item.get('title', '')}\n   URL: {item.get('url', '')}\n   {item.get('content', '')}")
         return "\n\n".join(lines)
