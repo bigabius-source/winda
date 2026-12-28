@@ -59,7 +59,7 @@ class ToolDispatcher(Participant):
             args: Tool arguments dict from the model's tool call.
             correlation_id: Parent query ID retained for API compatibility; each tool call gets a fresh internal ID.
             schemas: Current tool schema list; used for name normalization.
-            timeout: Optional per-tool timeout override in seconds.
+            timeout: Optional per-tool timeout override in seconds.\n            session_id: Conversation ID propagated to tool activity events.
 
         Returns:
             (result, timed_out): result is the tool output string;
