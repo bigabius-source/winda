@@ -146,3 +146,13 @@ def test_legacy_generator_model_migrates_into_default_model_role(tmp_path, monke
 
     assert config["models"]["default"] == "legacy-model"
     assert config["models"]["quality"] == "quality-model"
+
+
+def test_packaged_persona_defaults_match_repository_config():
+    root = Path(__file__).resolve().parents[1]
+    repo_config = yaml.safe_load((root / "config" / "persona.yaml").read_text(encoding="utf-8"))
+    packaged_defaults = yaml.safe_load(
+        (root / "src" / "local" / "defaults" / "persona.yaml").read_text(encoding="utf-8")
+    )
+
+    assert packaged_defaults == repo_config
