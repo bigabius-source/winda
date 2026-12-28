@@ -260,7 +260,7 @@ async def get_session(session_id: str) -> JSONResponse:
                         tool_names.add(name)
                         raw_args = fn.get("arguments", {})
                         args = raw_args if isinstance(raw_args, dict) else {}
-                        calls.append({"tool": name, "args": args, "result": ""})
+                        calls.append({"tool": name, "args": args, "result": "", "sources": []})
                 return calls
 
             pending_calls = _collect_calls(msg)
@@ -272,6 +272,7 @@ async def get_session(session_id: str) -> JSONResponse:
                     if pending_calls:
                         call = pending_calls.pop(0)
                         call["result"] = result
+                        call["sources"] = h.get("sources") or []
                         tool_calls_out.append(call)
                 elif h.get("role") == "assistant":
                     c = (h.get("content") or "").strip()
@@ -291,6 +292,11 @@ async def get_session(session_id: str) -> JSONResponse:
                 rubric_text = meta.get("critic_rubric_text") or ""
                 engram_id = engram.get("id")
                 engram_idx += 1
+            sources_out = [
+                source
+                for call in tool_calls_out
+                for source in (call.get("sources") or [])
+            ]
             enriched.append({
                 "role": "assistant",
                 "content": final_content,
@@ -301,6 +307,7 @@ async def get_session(session_id: str) -> JSONResponse:
                 "critic_rubric_text": rubric_text,
                 "thinking": thinking,
                 "tool_calls": tool_calls_out if tool_calls_out else None,
+                "sources": sources_out or None,
                 "engram_id": engram_id,
             })
             i = j
