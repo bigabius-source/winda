@@ -458,3 +458,29 @@ class TestHistoryRevision:
         assert not svc.replace_messages_if_revision("missing", [], revision)
         assert svc.list_sessions() == []
     
+
+
+
+def test_compaction_replaces_model_history_but_preserves_visible_transcript(tmp_path):
+    history_path = tmp_path / "history.json"
+    service = ConversationService(persist_path=str(history_path))
+    original = [
+        {"role": "user", "content": "first question", "query_id": "q1"},
+        {"role": "assistant", "content": "first answer", "query_id": "q1"},
+        {"role": "user", "content": "second question", "query_id": "q2"},
+        {"role": "assistant", "content": "second answer", "query_id": "q2"},
+    ]
+    service.append_messages("session-1", original)
+    _, revision = service.get_history_snapshot("session-1")
+    compacted = [
+        {"role": "assistant", "content": "Summary of first turn"},
+        *original[2:],
+    ]
+
+    assert service.replace_messages_if_revision("session-1", revision, compacted)
+    assert service.get_history("session-1") == compacted
+    assert service.get_transcript("session-1") == original
+
+    reloaded = ConversationService(persist_path=str(history_path))
+    assert reloaded.get_history("session-1") == compacted
+    assert reloaded.get_transcript("session-1") == original
