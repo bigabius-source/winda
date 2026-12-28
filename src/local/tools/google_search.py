@@ -21,7 +21,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
 from pathlib import Path
-from urllib.parse import parse_qs, urlencode, urlparse
+from urllib.parse import parse_qs, urlencode, urljoin, urlparse
 
 import httpx
 
@@ -274,14 +274,22 @@ async def _resolve_google_redirect(url: str, request_context=None) -> str:
                                          trust_env=False) as client:
                 response = await client.get(url)
             location = response.headers.get("location", "")
-        target = urlparse(location)
+        target_url = urljoin(url, location) if location else url
+        target = urlparse(target_url)
         if target.scheme in ("http", "https") and target.netloc:
-            return location
+            if target.hostname not in ("google.com", "www.google.com"):
+                return target_url
+            if target.path.startswith(("/url", "/goto")):
+                for key in ("url", "q"):
+                    value = parse_qs(target.query).get(key, [""])[0]
+                    external = urlparse(value)
+                    if external.scheme in ("http", "https") and external.netloc:
+                        return value
         params = parse_qs(parsed.query)
         for key in ("url", "q"):
             value = params.get(key, [""])[0]
-            target = urlparse(value)
-            if target.scheme in ("http", "https") and target.netloc:
+            external = urlparse(value)
+            if external.scheme in ("http", "https") and external.netloc:
                 return value
     except Exception:
         logger.debug("Could not resolve Google redirect %s", url, exc_info=True)
