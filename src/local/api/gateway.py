@@ -32,7 +32,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from local.api.settings_api import list_sections, read_section, write_section
-from local.api.ws_bridge import translate
+from local.api.ws_bridge import CHAT_NOTIFICATIONS, translate
 from local.protocol.subjects import LIBRARY_INGEST_COMPLETE, LIBRARY_INGEST_STARTED
 from local.protocol.envelope import MessageEnvelope
 from local.protocol.messages import CompactionRequest, ConfigReload, UserFeedback
@@ -112,7 +112,7 @@ async def ws_chat(websocket: WebSocket, session_id: str) -> None:
     loop = asyncio.get_event_loop()
 
     # -- Background async notifications (not tied to any query turn) ----------
-    _ASYNC_SUBJECTS = [LIBRARY_INGEST_STARTED, LIBRARY_INGEST_COMPLETE]
+    _ASYNC_SUBJECTS = CHAT_NOTIFICATIONS
     notif_queue: asyncio.Queue = asyncio.Queue()
     stop_notif = threading.Event()
 
