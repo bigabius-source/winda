@@ -34,7 +34,7 @@ logger = logging.getLogger(__name__)
 _PROCESS: subprocess.Popen | None = None
 _PORT: int | None = None
 _PID: int | None = None
-_PROCESS_LOCK = threading.Lock()
+_PROCESS_LOCK = threading.RLock()
 _SEARCH_LOCK = threading.Lock()
 
 
@@ -171,9 +171,11 @@ def _stop_browser() -> None:
         if ownership is None:
             # Keep the recovery record if ownership cannot be verified.
             preserve_state = True
-        elif ownership and port is not None and _cdp_is_alive(port):
-            # A saved PID may have been reused. Never signal it unless its command
-            # line still identifies the dedicated Winda browser profile.
+        elif ownership:
+            # The saved PID is safe to terminate only after its command line has
+            # been verified as the dedicated Winda browser profile. CDP may be
+            # unavailable after a crash, but that does not make the owned process
+            # safe to leave behind or require manual cleanup.
             try:
                 os.kill(pid, signal.SIGTERM)
                 deadline = time.monotonic() + 4
@@ -191,9 +193,6 @@ def _stop_browser() -> None:
                 _pid_is_running(pid)
                 and _process_uses_profile(pid, profile) is not False
             )
-        elif ownership:
-            # The browser still owns the profile even if its CDP endpoint is down.
-            preserve_state = True
     if not preserve_state:
         try:
             (profile / "winda-cdp.json").unlink(missing_ok=True)
@@ -243,11 +242,17 @@ def _browser_endpoint(timeout: float = 12.0) -> str:
                             if cdp_alive:
                                 _PID, _PORT = saved_pid, saved_port
                                 return f"http://127.0.0.1:{saved_port}"
-                            raise RuntimeError(
-                                "A previous Winda Chromium process still owns the browser profile "
-                                "but its CDP endpoint is unavailable. Close that Chromium window "
-                                "and restart Winda."
+                            logger.warning(
+                                "Stopping verified stale Winda Chromium PID %s with unavailable CDP",
+                                saved_pid,
                             )
+                            _PID, _PORT = saved_pid, saved_port
+                            _stop_browser()
+                            if state_path.exists():
+                                raise RuntimeError(
+                                    "Winda could not stop its verified stale Chromium process. "
+                                    "The recovery record was preserved; close that browser manually."
+                                )
                 state_path.unlink(missing_ok=True)
 
         if _PROCESS is None:

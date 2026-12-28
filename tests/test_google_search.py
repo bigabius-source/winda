@@ -452,7 +452,7 @@ def test_stop_browser_preserves_recovery_record_when_pid_ownership_is_unknown(tm
     assert state_path.exists()
 
 
-def test_stop_browser_preserves_recovery_record_when_owned_browser_cdp_is_down(tmp_path, monkeypatch):
+def test_stop_browser_terminates_verified_owned_browser_even_if_cdp_is_down(tmp_path, monkeypatch):
     profile = tmp_path / "google-browser-profile"
     profile.mkdir()
     state_path = profile / "winda-cdp.json"
@@ -461,16 +461,26 @@ def test_stop_browser_preserves_recovery_record_when_owned_browser_cdp_is_down(t
     monkeypatch.setattr(google_search_module, "_PROCESS", None)
     monkeypatch.setattr(google_search_module, "_PORT", 9222)
     monkeypatch.setattr(google_search_module, "_PID", 12345)
-    monkeypatch.setattr(google_search_module, "_pid_is_running", lambda pid: True)
+    alive = {"value": True}
+    monkeypatch.setattr(
+        google_search_module, "_pid_is_running",
+        lambda pid: alive["value"] if pid == 12345 else False,
+    )
     monkeypatch.setattr(google_search_module, "_process_uses_profile", lambda pid, path: True)
     monkeypatch.setattr(google_search_module, "_cdp_is_alive", lambda port: False)
     calls = []
-    monkeypatch.setattr(google_search_module.os, "kill", lambda pid, sig: calls.append((pid, sig)))
+
+    def fake_kill(pid, sig):
+        calls.append((pid, sig))
+        if sig == google_search_module.signal.SIGTERM:
+            alive["value"] = False
+
+    monkeypatch.setattr(google_search_module.os, "kill", fake_kill)
 
     google_search_module._stop_browser()
 
-    assert calls == []
-    assert state_path.exists()
+    assert calls == [(12345, google_search_module.signal.SIGTERM)]
+    assert not state_path.exists()
 
 
 
@@ -595,3 +605,63 @@ def test_google_search_stops_waiting_for_captcha_when_cancelled():
             )
 
     assert [event["status"] for event in events] == ["captcha_required"]
+
+
+
+def test_browser_endpoint_restarts_verified_owned_process_with_stale_cdp(tmp_path, monkeypatch):
+    profile = tmp_path / "google-browser-profile"
+    profile.mkdir()
+    state_path = profile / "winda-cdp.json"
+    state_path.write_text(json.dumps({"pid": 12345, "port": 9222}), encoding="utf-8")
+    monkeypatch.setattr(google_search_module, "get_data_dir", lambda: tmp_path)
+    monkeypatch.setattr(google_search_module, "_PROCESS", None)
+    monkeypatch.setattr(google_search_module, "_PORT", None)
+    monkeypatch.setattr(google_search_module, "_PID", None)
+    alive = {"value": True}
+    monkeypatch.setattr(
+        google_search_module, "_pid_is_running",
+        lambda pid: alive["value"] if pid == 12345 else False,
+    )
+    monkeypatch.setattr(google_search_module, "_process_uses_profile", lambda pid, path: True)
+    monkeypatch.setattr(
+        google_search_module, "_cdp_is_alive",
+        lambda port: port == 9333,
+    )
+    calls = []
+
+    def fake_kill(pid, sig):
+        calls.append((pid, sig))
+        if sig == google_search_module.signal.SIGTERM:
+            alive["value"] = False
+
+    monkeypatch.setattr(google_search_module.os, "kill", fake_kill)
+    monkeypatch.setattr(google_search_module, "_find_browser", lambda: "chrome")
+    monkeypatch.setattr(google_search_module, "_free_port", lambda: 9333)
+
+    class FakeProcess:
+        pid = 23456
+
+        def poll(self):
+            return None
+
+        def terminate(self):
+            return None
+
+        def wait(self, timeout=None):
+            return 0
+
+        def kill(self):
+            return None
+
+    monkeypatch.setattr(
+        google_search_module.subprocess,
+        "Popen",
+        lambda command, **kwargs: FakeProcess(),
+    )
+
+    assert google_search_module._browser_endpoint() == "http://127.0.0.1:9333"
+    assert calls == [(12345, google_search_module.signal.SIGTERM)]
+    assert json.loads(state_path.read_text(encoding="utf-8")) == {
+        "pid": 23456,
+        "port": 9333,
+    }
