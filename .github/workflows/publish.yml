@@ -1,0 +1,63 @@
+name: Publish to PyPI
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          npm run build
+      - name: Assemble package and build distributions
+        run: |
+          python -m pip install --upgrade pip build
+          python -c "import shutil; shutil.copytree('frontend/dist', 'src/local/api/static', dirs_exist_ok=True)"
+          python -m build
+          python -c "import glob, os, tomllib, zipfile, yaml; version=tomllib.load(open('pyproject.toml','rb'))['project']['version']; tag=os.environ['GITHUB_REF_NAME'].removeprefix('v'); assert tag==version, f'Tag {tag} does not match project version {version}'; p=glob.glob('dist/*.whl')[0]; z=zipfile.ZipFile(p); names=set(z.namelist()); assert 'local/api/static/index.html' in names, 'Wheel is missing the built frontend'; required=['datetime','location','search_memory','semantic_scholar']; configs={n:yaml.safe_load(z.read(f'local/defaults/{n}.yaml')) or {} for n in required}; broken=[n for n,c in configs.items() if not isinstance(c.get('schema'),dict)]; assert not broken, f'Wheel tool schemas missing: {broken}'; print(f'Release artifact verified: {p}')"
+      - name: Upload distributions
+        uses: actions/upload-artifact@v4
+        with:
+          name: python-distributions
+          path: dist/
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/p/local2
+    permissions:
+      id-token: write
+    steps:
+      - name: Download distributions
+        uses: actions/download-artifact@v4
+        with:
+          name: python-distributions
+          path: dist/
+      - name: Publish to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
