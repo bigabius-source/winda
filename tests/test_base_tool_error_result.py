@@ -38,10 +38,11 @@ def test_handler_exception_publishes_correlated_tool_error_result():
         with pytest.raises(KeyboardInterrupt):
             tool.run()
 
-    result = next(
-        call.args[0] for call in publisher.publish.call_args_list
+    result_call = next(
+        call for call in publisher.publish.call_args_list
         if getattr(call.args[0], "subject", "") == "tool.result.web_search"
     )
+    result = result_call.args[0]
     assert result.correlation_id == "tool-call-id"
     assert result.result.startswith("[error: web_search failed:")
-    assert publisher.publish.call_args_list[-2].kwargs.get("metadata") == {"query_id": "parent-query"}
+    assert result_call.kwargs.get("metadata") == {"query_id": "parent-query"}
