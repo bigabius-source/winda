@@ -496,6 +496,30 @@ class TestContextBiscuitCleanup:
 
         assert svc.get_context_log("s1") == {}
 
+    @pytest.mark.parametrize("session_id", ["s1", ""])
+    def test_context_biscuits_are_bounded_for_session_and_stateless_queries(
+        self, session_id, monkeypatch
+    ):
+        import local.services.conversation_service as conversation_module
+
+        monkeypatch.setattr(conversation_module, "_MAX_CONTEXT_BISCUITS_PER_SESSION", 3)
+        svc = _svc()
+
+        for index in range(5):
+            query_id = f"q{index}"
+            svc.write_context_biscuit(
+                query_id,
+                {"capsules": [f"capsule-{index}"]},
+                session_id=session_id,
+            )
+
+        context_log = svc.get_context_log(session_id)
+        assert list(context_log) == ["q2", "q3", "q4"]
+        assert svc.get_context_biscuit("q1", session_id=session_id) is None
+        assert svc.get_context_biscuit("q4", session_id=session_id) == {
+            "capsules": ["capsule-4"]
+        }
+
 
 class TestToolHistoryTrimming:
     def test_trimming_keeps_complete_tool_exchanges(self):

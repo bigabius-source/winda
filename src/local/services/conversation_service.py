@@ -39,6 +39,7 @@ def _synchronized(method):
 
 _MAX_SESSIONS = 50
 _MAX_TURNS_PER_SESSION = 20
+_MAX_CONTEXT_BISCUITS_PER_SESSION = _MAX_TURNS_PER_SESSION
 
 
 def _derive_title(messages: list[dict]) -> str:
@@ -111,7 +112,7 @@ class ConversationService:
         self._revision_counter = 0
         self._revisions: dict[str, int] = {}
         self._sessions: OrderedDict[str, dict] = OrderedDict()
-        self._biscuits: dict[str, dict[str, dict]] = {}  # session_id → {query_id → biscuit}
+        self._biscuits: dict[str, OrderedDict[str, dict]] = {}  # session_id → {query_id → biscuit}
         # ":memory:" sentinel disables disk I/O (useful in tests).
         if persist_path == ":memory:":
             self._persist_path = None
@@ -436,7 +437,11 @@ class ConversationService:
             biscuit: Dict with keys ``capsules`` (list) and ``persona`` (str|None).
             session_id: Session the turn belongs to. Falls back to ``""`` bucket.
         """
-        self._biscuits.setdefault(session_id, {})[query_id] = biscuit
+        session_biscuits = self._biscuits.setdefault(session_id, OrderedDict())
+        session_biscuits[query_id] = biscuit
+        session_biscuits.move_to_end(query_id)
+        while len(session_biscuits) > _MAX_CONTEXT_BISCUITS_PER_SESSION:
+            session_biscuits.popitem(last=False)
 
     @_synchronized
     def get_context_biscuit(self, query_id: str, session_id: str = "") -> dict | None:
