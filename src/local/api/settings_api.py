@@ -101,7 +101,7 @@ def validate_section(name: str, data: dict[str, Any]) -> None:
             raise ValueError("temperature must be a finite number between 0 and 2.")
     if name == "web_search":
         provider = data.get("provider")
-        if provider is not None and (
+        if "provider" in data and (
             not isinstance(provider, str)
             or provider not in {"noapi_google", "google", "google_browser", "searxng", "mock"}
         ):
