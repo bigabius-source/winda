@@ -80,9 +80,7 @@ class CriticAgent(BaseAgent):
                 self._handle_generation(envelope)
             except Exception as exc:
                 logger.error("CriticAgent: unhandled error: %s", exc, exc_info=True)
-                if self._sm.state != CriticState.IDLE:
-                    self._do_transition(CriticAction.FAIL)
-                    self._do_transition(CriticAction.RESET)
+                self._sm.reset()
         elif envelope.subject == TOOL_SCHEMA:
             self._handle_schema(envelope)
         elif envelope.subject == TOOL_SCHEMA_REQUEST:
