@@ -167,13 +167,34 @@ class GeneratorAgent(BaseAgent):
 
         self._do_transition(GeneratorAction.RECEIVE)
 
-        self._conv.write_context_biscuit(query_id, {
-            "capsules": capsules if not native else [],
-            "pinned_facts": msg.pinned_facts if not native else [],
-        }, session_id=session_id or "")
-        messages = self._build_messages(query, session_id, attachments, capsules=capsules, native=native, pinned_facts=msg.pinned_facts)
-        initial_len = len(messages)
-        self._do_transition(GeneratorAction.START_GENERATION)
+        try:
+            self._conv.write_context_biscuit(query_id, {
+                "capsules": capsules if not native else [],
+                "pinned_facts": msg.pinned_facts if not native else [],
+            }, session_id=session_id or "")
+            messages = self._build_messages(
+                query, session_id, attachments, capsules=capsules,
+                native=native, pinned_facts=msg.pinned_facts,
+            )
+            initial_len = len(messages)
+            self._do_transition(GeneratorAction.START_GENERATION)
+        except Exception as exc:
+            logger.error("GeneratorAgent: request preparation failed: %s", exc, exc_info=True)
+            self._do_transition(GeneratorAction.FAIL)
+            self._pub.publish(
+                ResponseGeneration(
+                    query=query,
+                    answer="[error: request preparation failed.]",
+                    thinking="", tool_calls=[], session_id=session_id or "",
+                    query_id=query_id, error=True, model=active_model,
+                    user_id=user_id,
+                ),
+                sender_id=self.id, correlation_id=correlation_id, session_id=session_id or "",
+                user_id=user_id,
+            )
+            self._active_model = self._model
+            self._do_transition(GeneratorAction.RESET)
+            return
 
         tool_schemas = (
             [s for s in self._tool_schemas if s.get("function", {}).get("name") in self._native_tool_names]

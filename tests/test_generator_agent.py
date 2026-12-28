@@ -301,6 +301,35 @@ class TestHandleQuery:
         # Thinking must be stripped from stored assistant turns
         assert all("thinking" not in m for m in history)
 
+    @pytest.mark.parametrize("failure_point", ["context_biscuit", "message_build"])
+    def test_preparation_failure_publishes_error_response(self, failure_point):
+        agent = _make_agent()
+        envelope = self._make_query_envelope("question", session_id="s-preparation-error")
+
+        if failure_point == "context_biscuit":
+            patcher = patch.object(
+                agent._conv, "write_context_biscuit",
+                side_effect=OSError("context store unavailable"),
+            )
+        else:
+            patcher = patch.object(
+                agent, "_build_messages",
+                side_effect=ValueError("invalid attachment metadata"),
+            )
+
+        with patcher:
+            agent._handle_query(envelope)
+
+        response = next(
+            call.args[0] for call in agent._pub.publish.call_args_list
+            if call.args[0].subject == "response.generation"
+        )
+        assert response.error is True
+        assert response.answer == "[error: request preparation failed.]"
+        assert response.query_id == "qid-1"
+        assert response.session_id == "s-preparation-error"
+        assert agent._sm.state == GeneratorState.IDLE
+
     def test_state_machine_returns_to_idle(self):
         agent = _make_agent()
         mock_resp = _make_ollama_response("ok")
