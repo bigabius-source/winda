@@ -21,7 +21,10 @@ class FakeConversation:
         return self.history
 
     def get_context_log(self, session_id):
-        return []
+        return {}
+
+    def get_token_count(self, session_id):
+        return 777
 
 
 class FakeMemory:
@@ -57,7 +60,7 @@ def test_get_session_matches_engram_by_query_id_and_restores_sources(monkeypatch
             "content": "found",
             "sources": [{"type": "web", "url": "https://example.com"}],
         },
-        {"role": "assistant", "content": "Here is the answer."},
+        {"role": "assistant", "content": "Here is the answer.", "query_id": "query-1", "model": "gemma4", "prompt_tokens": 123},
         {"role": "user", "content": "failed turn", "query_id": "query-2"},
         {"role": "assistant", "content": "The request failed."},
     ]
@@ -68,7 +71,7 @@ def test_get_session_matches_engram_by_query_id_and_restores_sources(monkeypatch
     payload = json.loads(response.body)
     assistant_messages = [m for m in payload["messages"] if m["role"] == "assistant"]
 
-    assert assistant_messages[0]["critic_score"] == 5
+    assert assistant_messages[0]["query_id"] == "query-1"\n    assert assistant_messages[0]["model"] == "gemma4"\n    assert assistant_messages[0]["prompt_tokens"] == 123\n    assert payload["token_count"] == 777\n    assert assistant_messages[0]["critic_score"] == 5
     assert assistant_messages[0]["thinking"] == "Reasoning"
     assert assistant_messages[0]["sources"] == [{"type": "web", "url": "https://example.com"}]
     assert assistant_messages[1]["critic_score"] is None
