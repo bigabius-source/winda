@@ -241,6 +241,16 @@ class TestHandleRequest:
         result_env = tool._pub.publish.call_args[0][0]
         assert result_env.result.startswith("[error: web_search failed:")
 
+    def test_empty_query_is_reported_as_an_error_result(self):
+        tool = _make_tool(provider="mock")
+        with patch("local.tools.web_search_tool.get_config", return_value={
+            "provider": "mock", "searxng_url": "http://localhost:8080",
+            "max_results": 3, "timeout": 5,
+        }):
+            tool._handle_request(_make_request_envelope("   "))
+        result_env = tool._pub.publish.call_args[0][0]
+        assert result_env.result.startswith("[error: web_search failed: Search query is empty.")
+
     def test_unknown_provider_raises(self):
         tool = _make_tool()
         tool._provider = "unknown_provider"
