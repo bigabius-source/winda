@@ -473,7 +473,7 @@ class GeneratorAgent(BaseAgent):
                     # Complete the tool-call pair with an explicit error result;
                     # the model can then recover instead of leaving orphaned calls.
                     logger.exception("GeneratorAgent: tool %s failed", call.name)
-                    result, timed_out = f"[tool error: {exc}]", False
+                    result, timed_out = f"[error: tool {call.name} failed: {exc}]", False
                 if timed_out:
                     self._do_transition(GeneratorAction.TOOL_TIMEOUT)
                 else:
