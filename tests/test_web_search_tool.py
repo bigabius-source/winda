@@ -138,6 +138,22 @@ class TestSearXNGProvider:
 # ---------------------------------------------------------------------------
 
 class TestHandleRequest:
+    def test_settings_are_refreshed_before_request(self):
+        tool = _make_tool(provider="mock")
+        updated = {
+            "provider": "searxng",
+            "searxng_url": "http://127.0.0.1:8080",
+            "max_results": 9,
+            "timeout": 12,
+        }
+        with patch("local.tools.web_search_tool.get_config", return_value=updated), \
+             patch.object(tool, "_search", return_value="fresh results"):
+            tool._handle_request(_make_request_envelope("query"))
+
+        assert tool._provider == "searxng"
+        assert tool._max_results == 9
+        assert tool._timeout == 12
+
     def test_result_published_to_correct_subject(self):
         tool = _make_tool()
         envelope = _make_request_envelope("test", correlation_id="abc-123")
