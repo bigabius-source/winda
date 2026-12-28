@@ -58,6 +58,14 @@ class RememberThisTool(BaseTool):
             sender_id=self.id,
             correlation_id=cid,
             user_id=user_id,
+            metadata={
+                key: value
+                for key, value in {
+                    "query_id": self._active_query_id,
+                    "session_id": self._active_session_id,
+                }.items()
+                if value
+            } or None,
         )
 
         result = f"Remembered: {fact}"

@@ -69,3 +69,23 @@ def test_stream_emits_explicit_timeout_response(monkeypatch):
     assert events[0].subject == RESPONSE_GENERATION
     assert events[0].payload["error"] is True
     assert "timed out" in events[0].payload["answer"]
+
+
+def test_session_observes_all_chat_tool_events_and_context_updates():
+    from local.protocol.subjects import (
+        AGENT_TRANSITION,
+        TOOL_CALL_REMEMBER_THIS,
+        TOOL_CALL_SET_THE_STAGE,
+        TOOL_RESULT_REMEMBER_THIS,
+        TOOL_RESULT_SET_THE_STAGE,
+        USER_CONTEXT_UPDATED,
+    )
+
+    assert {
+        AGENT_TRANSITION,
+        TOOL_CALL_REMEMBER_THIS,
+        TOOL_CALL_SET_THE_STAGE,
+        TOOL_RESULT_REMEMBER_THIS,
+        TOOL_RESULT_SET_THE_STAGE,
+        USER_CONTEXT_UPDATED,
+    }.issubset(set(local_session.OBSERVE))

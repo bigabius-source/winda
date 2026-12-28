@@ -41,6 +41,18 @@ class BaseAgent(Participant):
 
     def _dispatch_safely(self, envelope: MessageEnvelope) -> None:
         """Keep one malformed event from terminating the agent receive loop."""
+        payload = getattr(envelope, "payload", None)
+        metadata = getattr(envelope, "metadata", None)
+        if not isinstance(payload, dict):
+            payload = {}
+        if not isinstance(metadata, dict):
+            metadata = {}
+        previous_context = getattr(self, "_active_dispatch_context", None)
+        self._active_dispatch_context = {
+            "query_id": str(metadata.get("query_id") or payload.get("query_id") or ""),
+            "session_id": str(payload.get("session_id") or metadata.get("session_id") or ""),
+            "user_id": str(payload.get("user_id") or metadata.get("user_id") or "default"),
+        }
         try:
             self._dispatch(envelope)
         except Exception as exc:
@@ -51,6 +63,8 @@ class BaseAgent(Participant):
                 exc,
                 exc_info=True,
             )
+        finally:
+            self._active_dispatch_context = previous_context
 
     @abstractmethod
     def _dispatch(self, envelope: MessageEnvelope) -> None:
@@ -67,6 +81,8 @@ class BaseAgent(Participant):
         """
         from_state = self._sm.state
         to_state = self._sm.transition(action)
+        context = getattr(self, "_active_dispatch_context", None) or {}
+        query_id = context.get("query_id", "")
         try:
             self._pub.publish(
                 AgentTransition(
@@ -76,6 +92,10 @@ class BaseAgent(Participant):
                     to=to_state.value,
                 ),
                 sender_id=self.id,
+                correlation_id=query_id,
+                session_id=context.get("session_id", ""),
+                user_id=context.get("user_id", "default"),
+                metadata={"query_id": query_id} if query_id else None,
             )
         except Exception:
             pass

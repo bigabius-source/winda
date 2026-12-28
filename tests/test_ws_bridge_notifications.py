@@ -50,3 +50,10 @@ def test_compaction_result_is_forwarded_to_frontend():
     assert event["type"] == "compaction_result"
     assert event["session_id"] == "session-1"
     assert event["tokens_after"] == 400
+
+
+def test_chat_observe_is_the_deduplicated_union_of_session_and_async_subjects():
+    from local.protocol.subject_groups import CHAT_NOTIFICATIONS, CHAT_OBSERVE, SESSION_OBSERVE
+
+    expected = list(dict.fromkeys([*SESSION_OBSERVE, *CHAT_NOTIFICATIONS]))
+    assert CHAT_OBSERVE == expected
