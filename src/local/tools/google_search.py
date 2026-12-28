@@ -357,17 +357,29 @@ async def _resolve_google_redirect(url: str, browser_context=None) -> str:
         return url
 
 
-async def _bring_browser_to_front(page, context) -> None:
+async def _bring_browser_to_front(page, browser) -> None:
     """Restore a minimized Chromium window, then foreground the active search tab."""
     try:
-        cdp = await context.new_cdp_session(page)
-        window = await cdp.send("Browser.getWindowForTarget")
-        window_id = window.get("windowId")
-        if window_id is not None:
-            await cdp.send("Browser.setWindowBounds", {
-                "windowId": window_id,
-                "bounds": {"windowState": "normal"},
-            })
+        cdp = await browser.new_browser_cdp_session()
+        targets = await cdp.send("Target.getTargets")
+        page_target = next(
+            (
+                item for item in targets.get("targetInfos", [])
+                if item.get("type") == "page" and item.get("url") == page.url
+            ),
+            None,
+        )
+        if page_target:
+            window = await cdp.send(
+                "Browser.getWindowForTarget",
+                {"targetId": page_target["targetId"]},
+            )
+            window_id = window.get("windowId")
+            if window_id is not None:
+                await cdp.send("Browser.setWindowBounds", {
+                    "windowId": window_id,
+                    "bounds": {"windowState": "normal"},
+                })
         await cdp.detach()
     except Exception:
         logger.debug("Could not restore the Chromium OS window through CDP", exc_info=True)
@@ -419,7 +431,7 @@ async def _search_google_async(query: str, max_results: int, timeout: float,
                             captcha_deadline = time.monotonic() + max(1.0, captcha_timeout)
                         if intervention != current_intervention:
                             current_intervention = intervention
-                            await _bring_browser_to_front(page, context)
+                            await _bring_browser_to_front(page, browser)
                             messages = {
                                 "captcha_required": (
                                     "Google needs a CAPTCHA check. Complete it in the visible browser; "
