@@ -778,6 +778,7 @@ def test_generator_refuses_to_process_queries_without_cancellation_listener():
 
 def test_generate_enforces_total_tool_call_limit_across_iterations():
     agent = _make_agent()
+    agent._sm._state = GeneratorState.GENERATING
     agent._max_tool_iters = 3
     agent._max_tool_calls = 2
     calls = [
