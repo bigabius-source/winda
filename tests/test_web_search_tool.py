@@ -316,7 +316,7 @@ class TestHandleRequest:
         }):
             tool._handle_request(_make_request_envelope("   "))
         result_env = tool._pub.publish.call_args[0][0]
-        assert result_env.result.startswith("[error: web_search failed: Search query is empty.")
+        assert result_env.result == "[error: web_search requires a non-empty query]"
 
     def test_unknown_provider_raises(self):
         tool = _make_tool()
