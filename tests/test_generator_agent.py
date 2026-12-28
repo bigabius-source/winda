@@ -53,6 +53,13 @@ def _make_agent(model="test-model", system_prompt="", tool_schemas=None) -> Gene
     return agent
 
 
+def test_tool_timeout_covers_manual_google_captcha_window():
+    agent = _make_agent()
+    # Existing configs can still have the former 40s dispatcher timeout.
+    # The Google browser can wait 30s for navigation + 300s for manual CAPTCHA.
+    assert agent._tool_timeout >= 360
+
+
 # ---------------------------------------------------------------------------
 # _build_messages
 # ---------------------------------------------------------------------------
