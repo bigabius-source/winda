@@ -18,6 +18,7 @@ retrieval:
   max_results: 7
   base_cap: 2
   high_confidence_threshold: 0.90
+  embedding_timeout: 30       # interactive retrieval deadline; ingest retains its longer timeout
 
 summarize_prompt: |
   Summarize what was established in this exchange in 2-4 sentences.
