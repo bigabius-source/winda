@@ -188,8 +188,8 @@ def _parse_results_payload(payload: dict, max_results: int) -> list[dict]:
     return results
 
 
-async def _resolve_google_redirect(url: str) -> str:
-    """Resolve Google's /goto or /url wrapper without fetching the destination."""
+async def _resolve_google_redirect(url: str, request_context=None) -> str:
+    """Resolve Google's redirect wrapper through the active browser session."""
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or parsed.hostname not in (
         "google.com", "www.google.com"
@@ -198,10 +198,16 @@ async def _resolve_google_redirect(url: str) -> str:
     if not (parsed.path.startswith("/goto") or parsed.path.startswith("/url")):
         return url
     try:
-        async with httpx.AsyncClient(follow_redirects=False, timeout=5,
-                                     trust_env=False) as client:
-            response = await client.get(url)
-        location = response.headers.get("location", "")
+        if request_context is not None:
+            response = await request_context.get(url, max_redirects=0, timeout=5000)
+            location = response.headers.get("location", "")
+        else:
+            # Keep the helper usable in isolation; live searches pass the
+            # browser context so session-bound Google redirects are resolved.
+            async with httpx.AsyncClient(follow_redirects=False, timeout=5,
+                                         trust_env=False) as client:
+                response = await client.get(url)
+            location = response.headers.get("location", "")
         target = urlparse(location)
         if target.scheme in ("http", "https") and target.netloc:
             return location
@@ -237,6 +243,7 @@ async def _search_google_async(query: str, max_results: int, timeout: float,
                 await page.goto(search_url, wait_until="domcontentloaded",
                                 timeout=max(1000, int((page_deadline-time.monotonic())*1000)))
                 reported_interventions = set()
+                intervention_cleared_reported = False
                 while True:
                     html = await page.content()
                     intervention = _google_intervention_status(page.url, html)
@@ -274,6 +281,13 @@ async def _search_google_async(query: str, max_results: int, timeout: float,
                             pass
                         continue
 
+                    if reported_interventions and not intervention_cleared_reported:
+                        intervention_cleared_reported = True
+                        if on_captcha:
+                            on_captcha({
+                                "status": "search_resuming",
+                                "message": "Google verification is complete. Winda is resuming the search.",
+                            })
                     if await page.locator("#search").count():
                         break
                     if time.monotonic() >= page_deadline:
@@ -292,12 +306,9 @@ async def _search_google_async(query: str, max_results: int, timeout: float,
                         const u = new URL(a.href);
                         if (!['http:', 'https:'].includes(u.protocol)) continue;
                         seen.add(a.href);
-                        let card = h3;
-                        for (let i=0; i<6 && card.parentElement; i++) {
-                            card = card.parentElement;
-                            if (card.innerText && card.innerText.length > h3.innerText.length + 30) break;
-                        }
-                        const snippetNode = card.querySelector(
+                        const card = h3.closest('.MjjYud') || h3.closest('.N54PNb')
+                            || h3.parentElement?.parentElement?.parentElement;
+                        const snippetNode = card?.querySelector(
                             '.VwiC3b,[data-sncf],.IsZvec,.aCOpRe'
                         );
                         out.push({title: h3.innerText.trim(), url: a.href,
@@ -312,7 +323,7 @@ async def _search_google_async(query: str, max_results: int, timeout: float,
                         "(parse_drift). The page was not treated as an empty search."
                     )
                 resolved = await asyncio.gather(*[
-                    _resolve_google_redirect(item["url"]) for item in results
+                    _resolve_google_redirect(item["url"], context.request) for item in results
                 ])
                 for item, url in zip(results, resolved):
                     item["url"] = url
