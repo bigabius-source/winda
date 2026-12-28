@@ -12,6 +12,7 @@ from local.protocol.subjects import (
     AGENT_TRANSITION,
     ANSWER_DIALOG,
     CRITIQUE,
+    COMPACTION_RESULT,
     GENERATION_THINKING,
     GENERATION_TOKEN,
     LIBRARY_INGEST_COMPLETE,
@@ -41,6 +42,7 @@ from local.protocol.subjects import (
     TOOL_RESULT_SEARCH_PAPERS,
     TOOL_RESULT_WEB_FETCH,
     TOOL_RESULT_WEB_SEARCH,
+    TOOL_ACTIVITY_WEB_SEARCH,
     USER_CONTEXT_UPDATED,
 )
 
@@ -78,10 +80,18 @@ CHAT_OBSERVE = [
     ANSWER_DIALOG,
     CRITIQUE,
     USER_CONTEXT_UPDATED,
+    TOOL_ACTIVITY_WEB_SEARCH,
+    COMPACTION_RESULT,
 ]
 
 _TOOL_CALL_PREFIX = "tool.call."
 _TOOL_RESULT_PREFIX = "tool.result."
+
+# Events delivered independently of an active request/response stream.
+CHAT_NOTIFICATIONS = [
+    LIBRARY_INGEST_STARTED, LIBRARY_INGEST_COMPLETE,
+    TOOL_ACTIVITY_WEB_SEARCH, COMPACTION_RESULT,
+]
 
 
 def translate(envelope: MessageEnvelope) -> dict | None:
@@ -135,6 +145,31 @@ def translate(envelope: MessageEnvelope) -> dict | None:
             "sources": payload.get("sources", []),
             "ts": envelope.timestamp_utc,
             "query_id": event_query_id,
+        }
+
+    if subject == TOOL_ACTIVITY_WEB_SEARCH:
+        event = payload.get("event", "")
+        status = payload.get("status") or event
+        if status in {
+            "captcha_required", "google_sign_in_required", "google_consent_required",
+            "search_resuming", "captcha_timeout",
+        }:
+            return {
+                "type": "search_intervention",
+                "status": status,
+                "message": payload.get("message", ""),
+                "query_id": envelope.metadata.get("query_id") or query_id,
+            }
+        return None
+
+    if subject == COMPACTION_RESULT:
+        return {
+            "type": "compaction_result",
+            "session_id": payload.get("session_id", ""),
+            "tokens_before": payload.get("tokens_before", 0),
+            "tokens_after": payload.get("tokens_after", 0),
+            "summary": payload.get("summary", ""),
+            "error": payload.get("error", ""),
         }
 
     if subject == RESPONSE_GENERATION:
