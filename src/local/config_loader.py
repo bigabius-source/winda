@@ -92,6 +92,10 @@ class ConfigManager:
                 layer = {}
             if isinstance(layer, dict):
                 config = _deep_merge(config, layer)
+                if name == "generator" and isinstance(layer.get("model"), str):
+                    layer_models = layer.get("models")
+                    if not isinstance(layer_models, dict) or not layer_models.get("default"):
+                        config.setdefault("models", {})["default"] = layer["model"]
             else:
                 logger.warning("Ignoring config %s: expected a YAML mapping, got %s", path, type(layer).__name__)
 
