@@ -68,6 +68,8 @@ describe("useChatStream", () => {
     useChatStream("session-old");
     const oldSocketHandler = mocks.handlers[0];
 
+    // React preserves hook refs across renders; reset the mock's hook cursor.
+    mocks.refIndex = 0;
     useChatStream("session-new");
     const currentSocketHandler = mocks.handlers[1];
 
