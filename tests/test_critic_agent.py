@@ -233,6 +233,23 @@ class TestHandleGeneration:
         }
         return env
 
+    def test_publishes_ungraded_result_when_grading_raises(self):
+        from local.protocol.messages import CritiqueResult
+
+        agent, mock_llm = _make_agent()
+        mock_llm.chat.side_effect = RuntimeError("Ollama unavailable")
+
+        agent._dispatch(self._make_envelope())
+
+        published = [
+            call.args[0] for call in agent._pub.publish.call_args_list
+            if isinstance(call.args[0], CritiqueResult)
+        ]
+        assert len(published) == 1
+        assert published[0].score is None
+        assert published[0].query_id == "q1"
+        assert agent._sm.state == CriticState.IDLE
+
     def test_grades_when_no_tool_calls(self):
         agent, mock_llm = _make_agent("Feedback: OK. [RESULT] 4")
         env = self._make_envelope(tool_calls=[])

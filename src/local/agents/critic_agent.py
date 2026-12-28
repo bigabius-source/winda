@@ -132,7 +132,13 @@ class CriticAgent(BaseAgent):
         self._do_transition(CriticAction.START_GRADE)
 
         rubric_text, rubric_name = self._resolve_rubric(msg.tool_calls)
-        score, feedback = self._grade(msg.query, msg.answer, rubric_text)
+        try:
+            score, feedback = self._grade(msg.query, msg.answer, rubric_text)
+        except Exception as exc:
+            # Always publish a terminal critique event so the chat stream does
+            # not wait for a score that cannot be produced.
+            logger.warning("CriticAgent: grading failed: %s", exc, exc_info=True)
+            score, feedback = None, ""
 
         if score is None:
             self._do_transition(CriticAction.FAIL)
