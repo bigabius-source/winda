@@ -2,6 +2,8 @@ id: search_library_tool
 critique_rubric_name: "realistic"
 critique_priority: 5
 model: gemma4:e4b
+embedding_timeout: 120
+ollama_timeout: 120
 temperature: 0.0
 top_p: 0.95
 top_k: 64
