@@ -60,6 +60,8 @@ class WebSearchTool(BaseTool):
             self._publish_activity(str(data.get("status") or "search_intervention"), data, correlation_id)
 
         try:
+            if not query:
+                raise ValueError("Search query is empty.")
             query_id = (
                 envelope.payload.get("query_id")
                 or envelope.metadata.get("query_id")
