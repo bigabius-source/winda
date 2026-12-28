@@ -79,7 +79,8 @@ export async function deleteEngram(engramId: string): Promise<void> {
 }
 
 export async function compactSession(sessionId: string): Promise<void> {
-  await fetch(`/api/sessions/${sessionId}/compact`, { method: "POST" });
+  const r = await fetch(`/api/sessions/${sessionId}/compact`, { method: "POST" });
+  if (!r.ok) throw new Error(`compaction request failed: ${r.status}`);
 }
 
 export async function uploadAttachment(file: File): Promise<Attachment> {
