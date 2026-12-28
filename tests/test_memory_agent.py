@@ -300,9 +300,9 @@ class TestSimilarityThresholds:
             "similarity": 0.99,
         }]
 
-        with patch.object(agent, "_summarize", return_value=None), \\
-             patch.object(agent, "_merge") as merge:
-            agent._handle_generation(_make_envelope("Q", "A", query_id=query_id))
+        with patch.object(agent, "_summarize", return_value=None):
+            with patch.object(agent, "_merge") as merge:
+                agent._handle_generation(_make_envelope("Q", "A", query_id=query_id))
 
         memory.write_episodic.assert_called_once()
         memory.delete_episodic.assert_not_called()
@@ -317,9 +317,9 @@ class TestSimilarityThresholds:
             "similarity": 0.99,
         }]
 
-        with patch.object(agent, "_summarize", return_value=None), \\
-             patch.object(agent, "_merge", return_value="merged summary"):
-            agent._handle_generation(_make_envelope("Q", "A", query_id="new-query-id"))
+        with patch.object(agent, "_summarize", return_value=None):
+            with patch.object(agent, "_merge", return_value="merged summary"):
+                agent._handle_generation(_make_envelope("Q", "A", query_id="new-query-id"))
 
         memory.write_episodic.assert_called_once()
         assert memory.write_episodic.call_args.kwargs["query_id"] == "new-query-id"
