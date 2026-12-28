@@ -9,6 +9,7 @@ def test_relative_chroma_path_uses_existing_legacy_location(tmp_path, monkeypatc
     monkeypatch.chdir(tmp_path)
     legacy = tmp_path / ".chroma"
     legacy.mkdir()
+    (legacy / "chroma.sqlite3").touch()
     data_dir = tmp_path / "user-data"
     monkeypatch.setattr("local.data_dir.get_data_dir", lambda: data_dir)
 
@@ -40,6 +41,7 @@ def test_relative_chroma_path_finds_repository_root_legacy_database(tmp_path, mo
     fake_module.touch()
     legacy = repo_root / ".chroma"
     legacy.mkdir()
+    (legacy / "chroma.sqlite3").touch()
     other_cwd = tmp_path / "elsewhere"
     other_cwd.mkdir()
     monkeypatch.chdir(other_cwd)
@@ -47,3 +49,12 @@ def test_relative_chroma_path_finds_repository_root_legacy_database(tmp_path, mo
     monkeypatch.setattr("local.data_dir.get_data_dir", lambda: tmp_path / "user-data")
 
     assert resolve_chroma_path(".chroma") == legacy.resolve()
+
+
+def test_empty_cwd_chroma_directory_is_ignored(tmp_path, monkeypatch):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".chroma").mkdir()
+    data_dir = tmp_path / "user-data"
+    monkeypatch.setattr("local.data_dir.get_data_dir", lambda: data_dir)
+
+    assert resolve_chroma_path(".chroma") == (data_dir / ".chroma").resolve()
