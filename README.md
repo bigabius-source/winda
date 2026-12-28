@@ -38,7 +38,7 @@ analyses, and results are not included in this public repository.
 
 **Full observability.** Thinking tokens, tool calls, memory retrievals, state machine transitions, and token counts are first-class visible artifacts in the UI — not stripped or discarded.
 
-**Google web search.** The default provider uses local Playwright Chromium to read Google results without an API key. SearXNG remains available as an optional alternative.
+**Google web search.** The default provider uses an installed, visible Chrome/Edge/Chromium browser over local CDP to read Google results without an API key. If Google shows a CAPTCHA, Winda brings the browser forward and waits for you to complete it; the same search then resumes. SearXNG remains available as an optional alternative.
 
 ---
 
@@ -46,7 +46,7 @@ analyses, and results are not included in this public repository.
 
 | Feature | Notes |
 |---|---|
-| Web search + fetch | Google via local Playwright Chromium (no API key); optional SearXNG; Gemma fetches URLs selectively |
+| Web search + fetch | Google via visible system browser + CDP (no API key; manual CAPTCHA handoff); optional SearXNG; Gemma fetches URLs selectively |
 | Episodic memory | Auto-ingested per turn; critic-scored; score-weighted retrieval |
 | Pinned user facts | `remember_this` stores persistent facts always injected into context |
 | Document library (RAG) | Multi-collection ChromaDB; routed through an LLM-powered LibraryAgentTool |

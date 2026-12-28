@@ -73,12 +73,8 @@ def _cmd_setup(models_only: bool = False, config_only: bool = False) -> None:
 
     if not config_only:
         if not models_only:
-            print("[setup] Installing Chromium for Google Search ...")
-            browser_result = subprocess.run(
-                [sys.executable, "-m", "playwright", "install", "chromium"], check=False
-            )
-            if browser_result.returncode != 0:
-                print("[setup] Warning: Chromium install failed. Run manually: python -m playwright install chromium")
+            print("[setup] Google Search uses an installed desktop Chrome, Edge, or Chromium browser.")
+            print("[setup] No bundled Playwright browser is downloaded. Install a browser if none is present.")
 
         models = ["gemma4:e4b", "nomic-embed-text"]
         for model in models:

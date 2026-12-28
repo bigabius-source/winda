@@ -43,7 +43,7 @@ This guide walks through installation step by step. No prior experience with Pyt
 | Ollama | Runs the AI models locally — nothing is sent to the cloud | ~50 MB |
 | Node.js 20+ | Builds the web interface from source | ~50 MB |
 | AI models | The brains (downloaded once, stored on your machine) | ~11 GB |
-| Playwright Chromium | Browser engine for Google search (installed by setup) | ~150 MB |
+| Chrome, Edge, or Chromium | Visible desktop browser used for Google search and manual CAPTCHA confirmation | Existing browser installation |
 | LoCAL2 | The AI assistant | ~50 MB |
 
 **Estimated time:** 20–30 minutes, plus download time for the AI models.
@@ -115,9 +115,9 @@ Each command shows a progress bar. Wait for it to say `success` before moving on
 
 ### Step 4 — Web search (Google, no API key)
 
-LoCAL2 searches Google directly using Playwright Chromium. Docker Desktop and SearXNG are not required. The first-time setup downloads Chromium automatically in Step 5.
+LoCAL2 searches Google through an installed desktop Chrome, Edge, or Chromium browser using local CDP. Docker Desktop and SearXNG are not required. First-time setup does not download a bundled browser.
 
-Google may occasionally show a CAPTCHA or temporarily rate-limit automated searches. This is a Google restriction, not an API-key or subscription requirement.
+Google may occasionally show a CAPTCHA or temporarily rate-limit searches. If a CAPTCHA appears, Winda brings its browser window to the foreground. Complete the check manually; the pending search waits and resumes automatically. Winda does not solve or bypass CAPTCHA challenges.
 
 ---
 
@@ -177,11 +177,11 @@ Close Command Prompt and open a new one. If that doesn't fix it, run `python -m 
 **Ollama isn't responding / chat just spins**
 Check the system tray for the llama icon. If it's not there, open the Start menu, find Ollama, and launch it. Give it 30 seconds to start before trying LoCAL2 again.
 
-**Google Search reports that Playwright or Chromium is missing**
-Open Command Prompt and run `python -m playwright install chromium`, then restart LoCAL2.
+**Google Search cannot find a browser**
+Install Google Chrome, Microsoft Edge, or Chromium, then restart Winda. If the browser is installed in a non-standard location, set `LOCAL2_BROWSER_PATH` to its executable before starting Winda.
 
-**Google Search returns a CAPTCHA or rate-limit message**
-Google may temporarily block automated browser searches. Wait and try again later.
+**Google Search asks for a CAPTCHA**
+Bring the visible Winda Google browser window forward and complete Google's check. Winda keeps the search pending and automatically continues when the results page appears. If you do not complete the check before the configured `manual_captcha_timeout` (default 300 seconds), the tool returns a timeout error.
 ---
 
 ## Prerequisites (macOS)
@@ -210,7 +210,7 @@ local2 setup
 3. Generates a random `MY_SEARX_SECRET` in `~/.local2/.env`
 4. Pulls `gemma4:e4b` (vision model for image queries)
 5. Pulls `nomic-embed-text` (embeddings for memory and RAG library)
-6. Installs Playwright Chromium for Google Search
+6. Checks configuration; Google Search uses an installed desktop browser
 
 The default text and vision model is `gemma4:e4b`. The critic reuses this installed model; no separate Prometheus model is required.
 
@@ -233,7 +233,7 @@ local2 --web-only --ipaddress 192.168.1.10
 
 ## Web search
 
-Google Search is the default provider and runs through local Playwright Chromium. No Docker, external search API, or API key is required. `local2 setup` installs Chromium.
+Google Search is the default provider and runs through an installed visible Chrome, Edge, or Chromium browser over loopback CDP. No Docker, external search API, or API key is required. `local2 setup` does not download a browser.
 
 To switch providers, edit `~/.local2/config/web_search.yaml`: use `provider: noapi_google` for Google, `provider: searxng` for an existing SearXNG instance, or `provider: mock` for tests.
 
