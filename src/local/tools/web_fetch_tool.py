@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import ipaddress
 import logging
-from contextlib import contextmanager
-from dataclasses import dataclass
 import socket
 import time
+from contextlib import contextmanager
+from dataclasses import dataclass
 from urllib.parse import urljoin, urlsplit
 
 from local.config_loader import get_config
