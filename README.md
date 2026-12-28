@@ -34,7 +34,7 @@ analyses, and results are not included in this public repository.
 
 **ZMQ pub/sub bus.** Every participant — agents, tools, services, the web gateway — communicates exclusively through a ZeroMQ XPUB/XSUB proxy. No direct function calls across components. Tools publish their JSON schemas on startup; the generator picks them up without restart. New tools added while the system is running are discovered automatically.
 
-**Episodic memory with critic scoring.** Every Q&A turn is stored as a ChromaDB engram. CriticAgent (Prometheus-7b) grades each response 1–5 on a context-sensitive rubric. Retrieval is score-weighted — high-quality answers float up in future recall, poor ones sink. User thumbs-up/down annotates engrams as sentiment signal.
+**Episodic memory with critic scoring.** Every Q&A turn is stored as a ChromaDB engram. CriticAgent (Gemma 4 e4b) grades each response 1–5 on a context-sensitive rubric. Retrieval is score-weighted — high-quality answers float up in future recall, poor ones sink. User thumbs-up/down annotates engrams as sentiment signal.
 
 **Full observability.** Thinking tokens, tool calls, memory retrievals, state machine transitions, and token counts are first-class visible artifacts in the UI — not stripped or discarded.
 
@@ -53,9 +53,9 @@ analyses, and results are not included in this public repository.
 | Cognitive personas | `persona` tool primes a cognitive register via distilled conversation seeds |
 | Academic search | Semantic Scholar Graph API; arXiv URL fallback |
 | Datetime + location | Live IP geolocation with static override; stdlib clock |
-| Critic scoring | Prometheus-7b; rubric dynamically selected by turn context |
+| Critic scoring | Gemma 4 e4b (shared with the default generator model); rubric dynamically selected by turn context |
 | Context compaction | Token-counted gauge; on-demand compaction with summary injection |
-| Multi-model routing | Vision → `gemma4:e4b`; default → `gemma4:e4b-mlx`; quality → `gemma4:31b-mlx` |
+| Multi-model routing | Vision → `gemma4:e4b`; default → `gemma4:e4b`; quality → `gemma4:31b-mlx` |
 | File attachments | Images → vision input; PDFs/code/text → extracted and prepended |
 | Multi-user isolation | `user_id` threading partitions episodic memory per user |
 | Comparison harness | Side-by-side LoCAL2 vs. bare model; pairwise verdict store (SQLite) |
