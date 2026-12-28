@@ -1,6 +1,7 @@
 """Tests for the visible CDP Google Search adapter."""
 from unittest.mock import AsyncMock, patch
 import asyncio
+import pytest
 import json
 from types import SimpleNamespace
 
