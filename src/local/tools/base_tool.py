@@ -112,7 +112,7 @@ class BaseTool(Participant):
             ToolActivity(tool=self.TOOL_NAME, event=event_type, data=data),
             sender_id=self.id,
             correlation_id=correlation_id or "",
-            metadata={"query_id": self._active_query_id} if self._active_query_id else None,
+            metadata={k: v for k, v in {"query_id": self._active_query_id, "session_id": self._active_session_id}.items() if v} or None,
         )
 
     def _do_transition(self, action: str, error: str = "", correlation_id: str = "") -> None:
@@ -208,5 +208,6 @@ class BaseTool(Participant):
                     self._do_transition("ERROR", error=str(exc), correlation_id=cid)
                 finally:
                     self._active_query_id = ""
+                    self._active_session_id = ""
             else:
                 self._handle_extra(envelope)
