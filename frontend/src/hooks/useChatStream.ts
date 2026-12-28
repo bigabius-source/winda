@@ -46,7 +46,7 @@ export function useChatStream(
   useEffect(() => {
     return onMessage((raw) => {
       if (!isGatewayEvent(raw)) return;
-      if (raw.type === "compaction_result" && raw.session_id !== sessionId) return;
+      if ((raw.type === "compaction_result" || raw.type === "search_intervention") && raw.session_id && raw.session_id !== sessionId) return;
       dispatch(raw);
       if (raw.type === "response") onResponseRef.current?.();
     });
