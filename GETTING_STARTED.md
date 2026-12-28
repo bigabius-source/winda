@@ -4,20 +4,24 @@
 
 ---
 
-**Release note:** the PyPI package is still at `0.3.7`; this branch prepares
-`0.3.8`. Do not install `local2` from PyPI yet: it still serves the older `0.3.7` package.
-For the current development snapshot, install directly from the `gpt-development`
-branch with `pipx install "git+https://github.com/bigabius-source/winda.git@gpt-development"`.
+**Release note:** PyPI still serves `0.3.7`; this branch prepares `0.3.8`.
+Do not install the PyPI package yet. A direct Git install also does not build the
+web frontend automatically. Until `0.3.8` is published, use the source-build
+steps below (including the frontend build) if you want to test this branch.
 
 ---
 
 ## Quick start (macOS)
 
 ```bash
-brew install ollama pipx     # one-time prerequisites
-pipx install "git+https://github.com/bigabius-source/winda.git@gpt-development"
-local2 setup                 # pulls required models, writes initial config
-local2                       # opens the web UI at http://localhost:8000
+brew install ollama pipx node
+git clone --branch gpt-development https://github.com/bigabius-source/winda.git
+cd winda
+cd frontend && npm ci && npm run build && cd ..
+python -c "import shutil; shutil.copytree('frontend/dist', 'src/local/api/static', dirs_exist_ok=True)"
+pipx install .
+local2 setup
+local2
 ```
 
 By default, the web UI and local message bus listen only on this computer.
@@ -37,6 +41,7 @@ This guide walks through installation step by step. No prior experience with Pyt
 |---|---|---|
 | Python | Runs LoCAL2 | ~25 MB |
 | Ollama | Runs the AI models locally — nothing is sent to the cloud | ~50 MB |
+| Node.js 20+ | Builds the web interface from source | ~50 MB |
 | AI models | The brains (downloaded once, stored on your machine) | ~11 GB |
 | Playwright Chromium | Browser engine for Google search (installed by setup) | ~150 MB |
 | LoCAL2 | The AI assistant | ~50 MB |
@@ -116,15 +121,23 @@ Google may occasionally show a CAPTCHA or temporarily rate-limit automated searc
 
 ---
 
-### Step 5 — Install LoCAL2
+### Step 5 — Build and install LoCAL2
 
-Open Command Prompt and run:
+Install Node.js 20 or newer from https://nodejs.org, then open Command Prompt
+and run:
 
+```bat
+git clone --branch gpt-development https://github.com/bigabius-source/winda.git
+cd winda
+cd frontend
+npm ci
+npm run build
+cd ..
+python -c "import shutil; shutil.copytree('frontend/dist', 'src/local/api/static', dirs_exist_ok=True)"
+pip install .
 ```
-pip install "git+https://github.com/bigabius-source/winda.git@gpt-development"
-```
 
-You'll see a lot of text scroll by. Wait for the line that says `Successfully installed local2`.
+Wait for the line that says `Successfully installed local2`.
 
 Then run the first-time setup:
 
@@ -159,7 +172,7 @@ Your default browser will open to **http://localhost:8000** and you can start ch
 You skipped the "Add Python to PATH" checkbox. Go to Control Panel → Programs → Uninstall a program, remove Python, then reinstall from Step 1 and check that box.
 
 **"'local2' is not recognized as an internal or external command"**
-Close Command Prompt and open a new one. If that doesn't fix it, run `python -m pip install "git+https://github.com/bigabius-source/winda.git@gpt-development"` instead, then try again.
+Close Command Prompt and open a new one. If that doesn't fix it, run `python -m pip install .  # run from the cloned winda source directory after building frontend` instead, then try again.
 
 **Ollama isn't responding / chat just spins**
 Check the system tray for the llama icon. If it's not there, open the Start menu, find Ollama, and launch it. Give it 30 seconds to start before trying LoCAL2 again.
@@ -175,14 +188,19 @@ Google may temporarily block automated browser searches. Wait and try again late
 
 - Python 3.11+
 - [Ollama](https://ollama.com) — download the macOS app or `brew install ollama`
+- Node.js 20+ and npm — required to build the web UI when installing from source
 
 ---
 
 ## Install (macOS)
 
 ```bash
-brew install pipx
-pipx install "git+https://github.com/bigabius-source/winda.git@gpt-development"
+brew install pipx node
+git clone --branch gpt-development https://github.com/bigabius-source/winda.git
+cd winda
+cd frontend && npm ci && npm run build && cd ..
+python -c "import shutil; shutil.copytree('frontend/dist', 'src/local/api/static', dirs_exist_ok=True)"
+pipx install .
 local2 setup
 ```
 
