@@ -52,6 +52,7 @@ export interface ToolCall {
   call_ts?: string;
   result_ts?: string;
   error?: string;
+  sources?: RetrievalSource[];
 }
 
 export interface ToolTransitionEvent {
