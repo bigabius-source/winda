@@ -239,7 +239,7 @@ class TestHandleRequest:
             envelope = _make_request_envelope("test")
             tool._handle_request(envelope)
         result_env = tool._pub.publish.call_args[0][0]
-        assert "web_search error" in result_env.result
+        assert result_env.result.startswith("[error: web_search failed:")
 
     def test_unknown_provider_raises(self):
         tool = _make_tool()
