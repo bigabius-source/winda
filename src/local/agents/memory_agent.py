@@ -197,7 +197,11 @@ class MemoryAgent(BaseAgent):
                 query, n=1, user_id=filter_user, sort_by_similarity=True,
             )
             old_id: str | None = None
-            if near_dups and near_dups[0]["similarity"] >= self._dedup_threshold:
+            if (
+                near_dups
+                and near_dups[0]["similarity"] >= self._dedup_threshold
+                and near_dups[0]["id"] != query_id
+            ):
                 dup = near_dups[0]
                 old_id = dup["id"]
                 merged = self._merge(dup["content"], query, answer)

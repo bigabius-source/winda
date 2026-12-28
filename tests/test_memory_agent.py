@@ -290,6 +290,42 @@ class TestSimilarityThresholds:
         memory.delete_episodic.assert_not_called()
         memory.write_episodic.assert_called_once()
 
+    def test_duplicate_delivery_does_not_delete_existing_engram(self):
+        agent, memory, llm = _make_agent()
+        query_id = "stable-query-id"
+        llm.chat.return_value = ('{"intent": "fact", "entities": []}', "")
+        memory.search_episodic.return_value = [{
+            "id": query_id,
+            "content": "existing engram",
+            "similarity": 0.99,
+        }]
+
+        with patch.object(agent, "_summarize", return_value=None), \\
+             patch.object(agent, "_merge") as merge:
+            agent._handle_generation(_make_envelope("Q", "A", query_id=query_id))
+
+        memory.write_episodic.assert_called_once()
+        memory.delete_episodic.assert_not_called()
+        merge.assert_not_called()
+
+    def test_near_duplicate_with_different_query_id_is_replaced(self):
+        agent, memory, llm = _make_agent()
+        llm.chat.return_value = ('{"intent": "fact", "entities": []}', "")
+        memory.search_episodic.return_value = [{
+            "id": "old-query-id",
+            "content": "older engram",
+            "similarity": 0.99,
+        }]
+
+        with patch.object(agent, "_summarize", return_value=None), \\
+             patch.object(agent, "_merge", return_value="merged summary"):
+            agent._handle_generation(_make_envelope("Q", "A", query_id="new-query-id"))
+
+        memory.write_episodic.assert_called_once()
+        assert memory.write_episodic.call_args.kwargs["query_id"] == "new-query-id"
+        assert memory.write_episodic.call_args.kwargs["summary"] == "merged summary"
+        memory.delete_episodic.assert_called_once_with("old-query-id")
+
     def test_high_confidence_cap_uses_raw_similarity(self):
         from local.protocol.messages import QueryReceived
 
