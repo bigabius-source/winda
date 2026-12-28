@@ -24,7 +24,7 @@ def test_search_result_count_is_clamped():
         with patch("local.tools.google_search._browser_endpoint"):
             result = google_search("ollama", max_results=50, timeout=12)
     assert result == "Google results"
-    search.assert_awaited_once_with("ollama", 10, 12.0, 300.0, None)
+    search.assert_awaited_once_with("ollama", 10, 12.0, 300.0, None, None)
 
 
 def test_search_result_count_has_minimum_one():
