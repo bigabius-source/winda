@@ -68,6 +68,7 @@ class MemoryAgent(BaseAgent):
         self._max_results: int = retrieval_cfg.get("max_results", 7)
         self._base_cap: int = retrieval_cfg.get("base_cap", 4)
         self._high_confidence_threshold: float = retrieval_cfg.get("high_confidence_threshold", 0.90)
+        self._retrieval_timeout: float = float(retrieval_cfg.get("embedding_timeout", 30))
         self._dedup_threshold: float = ingest_cfg.get("dedup_threshold", 0.90)
         self._write_enabled: bool = cfg.get("write_enabled", True)
         self._llm_options: dict = {
@@ -133,7 +134,7 @@ class MemoryAgent(BaseAgent):
             except Exception as exc:
                 logger.warning("MemoryAgent: pinned-fact retrieval failed for user %s: %s", filter_user, exc)
         try:
-            all_results = self._memory.search_episodic(query, n=self._max_results, user_id=filter_user)
+            all_results = self._memory.search_episodic(query, n=self._max_results, user_id=filter_user, embedding_timeout=self._retrieval_timeout)
             above = [c for c in all_results if c["score"] >= self._min_similarity]
             candidates = [c for c in all_results if c["score"] < self._min_similarity]
             # base cap: 4; allow a 5th if it clears the high-confidence threshold
