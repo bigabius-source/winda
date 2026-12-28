@@ -44,6 +44,7 @@ class MemoryAgent(BaseAgent):
         self,
         memory_service: MemoryService | None = None,
         llm: OllamaBackend | None = None,
+        model: str | None = None,
     ) -> None:
         """Initialize the MemoryAgent.
 
@@ -57,7 +58,7 @@ class MemoryAgent(BaseAgent):
                 built from config.
         """
         cfg = get_config("memory")
-        model = cfg["model"]
+        model = model or cfg["model"]
         retrieval_cfg = cfg.get("retrieval") or {}
         ingest_cfg = cfg.get("ingest") or {}
         self._classify_prompt: str = (cfg.get("classify_prompt") or "").strip()
