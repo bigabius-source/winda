@@ -9,7 +9,7 @@ export interface UseChatStreamResult {
   streaming: StreamingTurn | null;
   isStreaming: boolean;
   sendQuery: (query: string, attachments?: Attachment[]) => void;
-  loadHistory: (msgs: ChatMessage[]) => void;
+  loadHistory: (msgs: ChatMessage[], tokenCount?: number) => void;
   tokenCount: number;
   toast: string | null;
   clearToast: () => void;
@@ -69,8 +69,8 @@ export function useChatStream(
     [sendJson]
   );
 
-  const loadHistory = useCallback((msgs: ChatMessage[]) => {
-    dispatch({ type: "load_history", messages: msgs });
+  const loadHistory = useCallback((msgs: ChatMessage[], tokenCount?: number) => {
+    dispatch({ type: "load_history", messages: msgs, tokenCount });
   }, []);
 
   const clearToast = useCallback(() => dispatch({ type: "clear_toast" }), []);
