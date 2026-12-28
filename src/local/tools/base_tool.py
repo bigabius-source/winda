@@ -143,7 +143,7 @@ class BaseTool(Participant):
                 ),
                 sender_id=self.id,
                 correlation_id=correlation_id,
-                metadata={"query_id": self._active_query_id} if self._active_query_id else None,
+                metadata={k: v for k, v in {"query_id": self._active_query_id, "session_id": self._active_session_id}.items() if v} or None,
             )
         except Exception:
             pass
@@ -188,9 +188,13 @@ class BaseTool(Participant):
                     logger.exception("%s: failed to refresh tool schema: %s", self.id, exc)
             elif envelope.subject == self._request_subject:
                 cid = envelope.correlation_id or ""
-                self._active_query_id = (
+                self._active_query_id = str(
                     envelope.payload.get("query_id")
                     or envelope.metadata.get("query_id", "")
+                )
+                self._active_session_id = str(
+                    envelope.payload.get("session_id")
+                    or envelope.metadata.get("session_id", "")
                 )
                 self._do_transition("REQUEST", correlation_id=cid)
                 try:
