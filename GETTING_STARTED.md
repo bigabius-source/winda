@@ -187,7 +187,7 @@ Bring the visible Winda Google browser window forward and complete Google's chec
 
 ## Prerequisites (macOS)
 
-- Python 3.11+
+- Python 3.11 or 3.12 is recommended.
 - [Ollama](https://ollama.com) — download the macOS app or `brew install ollama`
 - Node.js 20+ and npm — required to build the web UI when installing from source
 
