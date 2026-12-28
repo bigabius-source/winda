@@ -21,6 +21,8 @@ _ALLOWED_SECTIONS = frozenset({
     "librarian",
     "search_memory",
     "semantic_scholar",
+    "personas",
+    "remember_this",
     "web_fetch",
 })
 
