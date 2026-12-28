@@ -214,7 +214,33 @@ def _browser_endpoint(timeout: float = 12.0) -> str:
             if _cdp_is_alive(port):
                 return endpoint
             time.sleep(0.2)
-        raise TimeoutError("The Google browser did not expose its local CDP endpoint.")
+        if _PROCESS is not None and _PROCESS.poll() is None:
+            failed_process = _PROCESS
+            _PROCESS = None
+            _PORT = None
+            _PID = None
+            try:
+                failed_process.terminate()
+                failed_process.wait(timeout=3)
+            except Exception:
+                try:
+                    failed_process.kill()
+                    failed_process.wait(timeout=2)
+                except Exception:
+                    logger.warning("Could not stop Chromium after CDP startup timeout")
+            try:
+                state_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            raise TimeoutError(
+                f"Google browser did not expose its debugging endpoint within {timeout:.0f}s; "
+                "the Winda-owned browser process was stopped."
+            )
+        raise TimeoutError(
+            f"Google browser did not expose its debugging endpoint within {timeout:.0f}s. "
+            "A browser left by an earlier Winda process may still be running; close that "
+            "window and retry."
+        )
 
 
 def _is_captcha(url: str, html: str) -> bool:
