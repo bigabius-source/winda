@@ -466,7 +466,8 @@ class GeneratorAgent(BaseAgent):
                 self._do_transition(GeneratorAction.AWAIT_RESULT)
                 try:
                     result, timed_out = self._tool_dispatcher.execute(
-                        call.name, call.arguments, query_id, self._tool_schemas, user_id=user_id,\n                        timeout=self._tool_timeout_for(call.name)
+                        call.name, call.arguments, query_id, self._tool_schemas, user_id=user_id,
+                        timeout=self._tool_timeout_for(call.name)
                     )
                 except Exception as exc:
                     # Complete the tool-call pair with an explicit error result;
