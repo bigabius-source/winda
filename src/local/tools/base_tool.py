@@ -193,18 +193,28 @@ class BaseTool(Participant):
             while len(self._pending_cancelled) > 128:
                 self._pending_cancelled.popitem(last=False)
 
-    def _start_cancellation_listener(self) -> None:
+    def _start_cancellation_listener(self) -> bool:
         ready_event = threading.Event()
+        failed_event = threading.Event()
         threading.Thread(
             target=self._listen_for_cancellations,
-            args=(ready_event,),
+            args=(ready_event, failed_event),
             name=f"{self.id}-cancellations",
             daemon=True,
         ).start()
-        if not ready_event.wait(4.0):
-            logger.error("%s: tool cancellation subscriber did not become ready", self.id)
+        deadline = time.monotonic() + 4.0
+        while time.monotonic() < deadline:
+            if ready_event.wait(0.1):
+                return True
+            if failed_event.is_set():
+                return False
+        return False
 
-    def _listen_for_cancellations(self, ready_event: threading.Event) -> None:
+    def _listen_for_cancellations(
+        self,
+        ready_event: threading.Event,
+        failed_event: threading.Event,
+    ) -> None:
         sub = None
         try:
             sub = ZmqSubscriber(
@@ -233,20 +243,23 @@ class BaseTool(Participant):
                         self._handle_tool_cancelled(message)
                 if not ready_event.is_set():
                     logger.error("%s: tool cancellation subscription probe timed out", self.id)
-                    ready_event.set()
+                    failed_event.set()
+                    return
                 while True:
                     message = sub.receive_with_timeout(200)
                     if message is not None and message.subject == TOOL_CANCELLED:
                         self._handle_tool_cancelled(message)
         except Exception:
             logger.exception("%s: tool cancellation listener failed", self.id)
-            ready_event.set()
+            failed_event.set()
         finally:
             if sub is not None:
                 sub.close()
 
     def run(self) -> None:
-        self._start_cancellation_listener()
+        if not self._start_cancellation_listener():
+            logger.error("%s: refusing to advertise tool without a working cancellation channel", self.id)
+            return
         try:
             self._announce_schema()
         except Exception as exc:

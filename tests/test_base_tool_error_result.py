@@ -122,3 +122,24 @@ def test_base_tool_sets_active_cancellation_event_for_matching_tool_call():
     tool._handle_tool_cancelled(envelope)
 
     assert tool._active_cancel_event.is_set()
+
+
+
+def test_base_tool_does_not_advertise_when_cancellation_listener_is_unavailable():
+    config = {
+        "provider": "mock",
+        "searxng_url": "http://127.0.0.1:8080",
+        "max_results": 3,
+        "timeout": 5,
+    }
+    with patch("local.tools.base_tool.make_participant_bus") as make_bus:
+        with patch("local.tools.base_tool.get_config", return_value={"id": "test-tool"}):
+            with patch("local.tools.web_search_tool.get_config", return_value=config):
+                make_bus.return_value = (MagicMock(), MagicMock())
+                tool = WebSearchTool()
+
+    with patch.object(tool, "_start_cancellation_listener", return_value=False):
+        with patch.object(tool, "_announce_schema") as announce:
+            tool.run()
+
+    announce.assert_not_called()

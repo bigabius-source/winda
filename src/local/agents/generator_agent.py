@@ -125,16 +125,10 @@ class GeneratorAgent(BaseAgent):
             "generator model=%s  num_ctx=%s  temperature=%s",
             self._model, self._options["num_ctx"], self._options["temperature"],
         )
+        if not self._start_cancellation_listener():
+            logger.error("GeneratorAgent: refusing to process queries without a working cancellation channel")
+            return
         self._request_schemas()
-        cancel_ready = threading.Event()
-        threading.Thread(
-            target=self._listen_for_cancellations,
-            args=(cancel_ready,),
-            name=f"{self.id}-cancellations",
-            daemon=True,
-        ).start()
-        if not cancel_ready.wait(4.0):
-            logger.error("GeneratorAgent: cancellation subscriber did not become ready")
         self._publish_status()
         while True:
             try:
@@ -144,7 +138,28 @@ class GeneratorAgent(BaseAgent):
                 continue
             self._dispatch_safely(envelope)
 
-    def _listen_for_cancellations(self, ready_event: threading.Event) -> None:
+    def _start_cancellation_listener(self) -> bool:
+        ready_event = threading.Event()
+        failed_event = threading.Event()
+        threading.Thread(
+            target=self._listen_for_cancellations,
+            args=(ready_event, failed_event),
+            name=f"{self.id}-cancellations",
+            daemon=True,
+        ).start()
+        deadline = time.monotonic() + 4.0
+        while time.monotonic() < deadline:
+            if ready_event.wait(0.1):
+                return True
+            if failed_event.is_set():
+                return False
+        return False
+
+    def _listen_for_cancellations(
+        self,
+        ready_event: threading.Event,
+        failed_event: threading.Event,
+    ) -> None:
         """Listen independently with a thread-owned publisher while generation blocks."""
         sub = None
         publisher = None
@@ -177,14 +192,15 @@ class GeneratorAgent(BaseAgent):
                     self._handle_query_cancelled(message)
             if not ready_event.is_set():
                 logger.error("GeneratorAgent: cancellation subscription probe timed out")
-                ready_event.set()
+                failed_event.set()
+                return
             while True:
                 message = sub.receive_with_timeout(200)
                 if message is not None and message.subject == QUERY_CANCELLED:
                     self._handle_query_cancelled(message)
         except Exception:
             logger.exception("GeneratorAgent: cancellation listener failed")
-            ready_event.set()
+            failed_event.set()
         finally:
             try:
                 if publisher is not None:

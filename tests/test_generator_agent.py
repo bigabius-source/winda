@@ -750,8 +750,9 @@ def test_cancellation_listener_uses_a_thread_owned_publisher(monkeypatch):
     )
     monkeypatch.setattr("local.agents.generator_agent.time.sleep", lambda _seconds: None)
     ready = threading.Event()
+    failed = threading.Event()
 
-    agent._listen_for_cancellations(ready)
+    agent._listen_for_cancellations(ready, failed)
 
     assert ready.is_set()
     assert len(publisher.messages) == 1
@@ -759,3 +760,16 @@ def test_cancellation_listener_uses_a_thread_owned_publisher(monkeypatch):
     agent._pub.publish.assert_not_called()
     assert publisher.closed is True
     assert subscriber.closed is True
+    assert failed.is_set()
+
+
+
+def test_generator_refuses_to_process_queries_without_cancellation_listener():
+    agent = _make_agent()
+    with patch.object(agent, "_start_cancellation_listener", return_value=False):
+        with patch.object(agent, "_request_schemas") as request_schemas:
+            with patch.object(agent, "_publish_status") as publish_status:
+                agent.run()
+
+    request_schemas.assert_not_called()
+    publish_status.assert_not_called()
