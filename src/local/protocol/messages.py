@@ -88,6 +88,7 @@ class QueryReceived(BusMessage):
     attachments: list = field(default_factory=list)
     user_id:     str = "default"
     native:      bool = False  # True = skip memory injection + use bare system prompt
+    deadline:    float | None = None  # monotonic request deadline
 
     @classmethod
     def from_envelope(cls, envelope: MessageEnvelope) -> "QueryReceived":
@@ -99,6 +100,7 @@ class QueryReceived(BusMessage):
             attachments=p.get("attachments") or [],
             user_id=p.get("user_id") or envelope.metadata.get("user_id", "default"),
             native=bool(p.get("native", False)),
+            deadline=p.get("deadline"),
         )
 
 
@@ -227,6 +229,7 @@ class MemoryContext(BusMessage):
     pinned_facts: list = field(default_factory=list)  # pinned facts scoped to user_id
     user_id:     str = "default"
     native:      bool = False  # passed through from QueryReceived
+    deadline:    float | None = None  # passed through from QueryReceived
 
     @classmethod
     def from_envelope(cls, envelope: MessageEnvelope) -> "MemoryContext":
@@ -241,6 +244,7 @@ class MemoryContext(BusMessage):
             pinned_facts=p.get("pinned_facts") or [],
             user_id=p.get("user_id") or envelope.metadata.get("user_id", "default"),
             native=bool(p.get("native", False)),
+            deadline=p.get("deadline"),
         )
 
 

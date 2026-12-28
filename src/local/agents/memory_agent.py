@@ -166,6 +166,7 @@ class MemoryAgent(BaseAgent):
                 pinned_facts=pinned_facts,
                 user_id=user_id,
                 native=msg.native,
+                deadline=msg.deadline,
             ),
             sender_id=self.id,
             correlation_id=envelope.correlation_id,

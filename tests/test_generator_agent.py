@@ -635,3 +635,13 @@ class TestInterruptedGeneration:
         assert [m["role"] for m in history] == ["user", "assistant", "tool", "assistant"]
         assert history[2]["content"].startswith("[error: tool lookup failed:")
         assert history[-1]["content"] == "Recovered answer"
+
+
+
+def test_generate_rejects_expired_request_deadline(monkeypatch):
+    import local.agents.generator_agent as generator_module
+
+    agent = _make_agent()
+    monkeypatch.setattr(generator_module.time, "monotonic", lambda: 10.0)
+    with pytest.raises(TimeoutError, match="deadline exceeded"):
+        agent._generate([], "correlation-1", deadline=9.0)

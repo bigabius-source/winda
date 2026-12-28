@@ -224,7 +224,9 @@ async def ws_chat(websocket: WebSocket, session_id: str) -> None:
                             + _positive_float(search_cfg.get("manual_captcha_timeout", 300), 300.0)
                             + 30.0,
                         )
-                    session_timeout = tool_timeout + _positive_float(generator_cfg.get("ollama_timeout", 120), 120.0) + 60.0
+                    max_tool_iterations = max(1, int(_positive_float(generator_cfg.get("max_tool_iterations", 5), 5.0)))
+                    ollama_timeout = _positive_float(generator_cfg.get("ollama_timeout", 120), 120.0)
+                    session_timeout = max(180.0, max_tool_iterations * (tool_timeout + ollama_timeout) + 60.0)
                     for env in session.stream(
                         query, attachments=attachments or None, native=native,
                         timeout=max(180.0, session_timeout), cancel_event=stream_cancel,

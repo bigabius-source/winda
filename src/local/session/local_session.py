@@ -73,11 +73,24 @@ class LoCALSession:
         if cancel_event is not None and cancel_event.is_set():
             return
         query_id = query_id or str(uuid.uuid4())
+        deadline = time.monotonic() + max(0.0, float(timeout))
+        if deadline <= time.monotonic():
+            yield MessageEnvelope.create(
+                message_type="response", subject=RESPONSE_GENERATION,
+                sender_id="local-session",
+                payload={"answer": f"[error: Request timed out after {timeout:g}s before dispatch.]",
+                         "thinking": "", "tool_calls": [], "session_id": self.session_id,
+                         "query_id": query_id, "error": True},
+                correlation_id=query_id,
+                metadata={"session_id": self.session_id, "user_id": self.user_id},
+            )
+            return
         payload: dict = {
             "query": query,
             "session_id": self.session_id,
             "query_id": query_id,
             "user_id": self.user_id,
+            "deadline": deadline,
         }
         if attachments:
             payload["attachments"] = attachments
@@ -106,7 +119,7 @@ class LoCALSession:
                 correlation_id=query_id,
                 metadata={"session_id": self.session_id, "user_id": self.user_id},
             )
-            ready_deadline = time.monotonic() + _SUBSCRIPTION_PROBE_TIMEOUT_SECONDS
+            ready_deadline = min(deadline, time.monotonic() + _SUBSCRIPTION_PROBE_TIMEOUT_SECONDS)
             subscription_ready = False
             while (
                 time.monotonic() < ready_deadline
@@ -130,6 +143,17 @@ class LoCALSession:
             if cancel_event is not None and cancel_event.is_set():
                 return
             if not subscription_ready:
+                if time.monotonic() >= deadline:
+                    yield MessageEnvelope.create(
+                        message_type="response", subject=RESPONSE_GENERATION,
+                        sender_id="local-session",
+                        payload={"answer": f"[error: Request timed out after {timeout:g}s during subscription setup.]",
+                                 "thinking": "", "tool_calls": [], "session_id": self.session_id,
+                                 "query_id": query_id, "error": True},
+                        correlation_id=query_id,
+                        metadata={"session_id": self.session_id, "user_id": self.user_id},
+                    )
+                    return
                 yield MessageEnvelope.create(
                     message_type="response",
                     subject=RESPONSE_GENERATION,
@@ -150,8 +174,18 @@ class LoCALSession:
                 )
                 return
 
+            if time.monotonic() >= deadline:
+                yield MessageEnvelope.create(
+                    message_type="response", subject=RESPONSE_GENERATION,
+                    sender_id="local-session",
+                    payload={"answer": f"[error: Request timed out after {timeout:g}s before dispatch.]",
+                             "thinking": "", "tool_calls": [], "session_id": self.session_id,
+                             "query_id": query_id, "error": True},
+                    correlation_id=query_id,
+                    metadata={"session_id": self.session_id, "user_id": self.user_id},
+                )
+                return
             self._publisher.publish(envelope)
-            deadline = time.monotonic() + timeout
             while time.monotonic() < deadline and (cancel_event is None or not cancel_event.is_set()):
                 msg = sub.receive_with_timeout(200)
                 if cancel_event is not None and cancel_event.is_set():

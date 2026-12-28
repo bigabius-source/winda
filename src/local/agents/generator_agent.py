@@ -12,6 +12,7 @@ from __future__ import annotations
 import logging
 import math
 import socket
+import time
 import uuid
 from collections import OrderedDict
 from itertools import chain
@@ -205,7 +206,8 @@ class GeneratorAgent(BaseAgent):
         )
         try:
             answer, thinking, tool_call_log, prompt_tokens = self._generate(
-                messages, correlation_id, session_id, query_id, model=active_model, tool_schemas=tool_schemas, user_id=user_id
+                messages, correlation_id, session_id, query_id, model=active_model,
+                tool_schemas=tool_schemas, user_id=user_id, deadline=msg.deadline,
             )
             generation_error = not bool((answer or "").strip())
             if generation_error:
@@ -383,8 +385,11 @@ class GeneratorAgent(BaseAgent):
         messages.append(user_msg)
         return messages
 
-    def _get_ollama_client(self):
-        """Create a finite-timeout Ollama client lazily for streaming generation."""
+    def _get_ollama_client(self, timeout: float | None = None):
+        """Return a cached client or a request-scoped client with the remaining budget."""
+        if timeout is not None:
+            import ollama
+            return ollama.Client(timeout=max(0.1, timeout))
         if self._ollama_client is None:
             import ollama
             self._ollama_client = ollama.Client(timeout=self._ollama_timeout)
@@ -399,6 +404,7 @@ class GeneratorAgent(BaseAgent):
         model: str = "",
         tool_schemas: list | None = None,
         user_id: str = "default",
+        deadline: float | None = None,
     ) -> tuple[str, str, list[dict], int]:
         """Run the Ollama streaming chat loop with tool call dispatch.
 
@@ -427,14 +433,16 @@ class GeneratorAgent(BaseAgent):
             - ``prompt_tokens``: ``prompt_eval_count`` from the last Ollama chunk
               (0 if unavailable).
         """
-        ollama_client = self._get_ollama_client()
-
         raw_msg: dict = {}
         tool_call_log: list[dict] = []
         accumulated_thinking: str = ""
         prompt_tokens: int = 0
 
         for _ in range(self._max_tool_iters):
+            remaining = None if deadline is None else deadline - time.monotonic()
+            if remaining is not None and remaining <= 0:
+                raise TimeoutError("Request deadline exceeded before Ollama generation.")
+            ollama_client = self._get_ollama_client(timeout=remaining)
             iter_content = ""
             iter_thinking = ""
             iter_tool_calls = None
@@ -527,7 +535,8 @@ class GeneratorAgent(BaseAgent):
                 try:
                     result, timed_out = self._tool_dispatcher.execute(
                         call.name, call.arguments, query_id, self._tool_schemas, user_id=user_id,
-                        timeout=self._tool_timeout_for(call.name), session_id=session_id
+                        timeout=self._tool_timeout_for(call.name), session_id=session_id,
+                        deadline=deadline,
                     )
                 except Exception as exc:
                     # Complete the tool-call pair with an explicit error result;

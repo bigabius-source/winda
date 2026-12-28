@@ -303,7 +303,7 @@ def test_stream_waits_for_probe_echo_before_sending_query(monkeypatch):
     monkeypatch.setattr(local_session, "ZmqSubscriber", DelayedSubscriber)
     session = local_session.LoCALSession(publisher, session_id="session-1")
 
-    events = list(session.stream("question", query_id="query-1", timeout=0))
+    events = list(session.stream("question", query_id="query-1", timeout=0.1))
 
     assert [message.subject for message in publisher.messages] == [
         TRANSPORT_PROBE,

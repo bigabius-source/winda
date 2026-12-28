@@ -74,6 +74,7 @@ class ToolDispatcher(Participant):
         user_id: str = "default",
         timeout: float | None = None,
         session_id: str = "",
+        deadline: float | None = None,
     ) -> tuple[str, bool]:
         """Dispatch a tool call and block for the result.
 
@@ -87,12 +88,22 @@ class ToolDispatcher(Participant):
             schemas: Current tool schema list; used for name normalization.
             timeout: Optional per-tool timeout override in seconds.
             session_id: Conversation ID propagated to tool activity events.
+            deadline: Optional monotonic deadline shared by the whole request.
 
         Returns:
             (result, timed_out): result is the tool output string;
             timed_out is True if no matching response arrived in time.
         """
         name = self._normalize(name, schemas)
+
+        effective_timeout = self._tool_timeout if timeout is None else max(0.1, float(timeout))
+        call_deadline = time.monotonic() + effective_timeout
+        if deadline is not None:
+            call_deadline = min(call_deadline, deadline)
+        effective_timeout = max(0.0, call_deadline - time.monotonic())
+        if effective_timeout <= 0:
+            logger.warning("ToolDispatcher: tool %r skipped because request deadline expired", name)
+            return f"[error: tool {name!r} skipped because the request deadline expired]", True
 
         # A correlation ID identifies one tool invocation, not the whole user turn.
         # This prevents a late result from an earlier tool call being mistaken for
@@ -106,10 +117,8 @@ class ToolDispatcher(Participant):
             user_id=user_id,
             metadata={k: v for k, v in {"query_id": correlation_id, "session_id": session_id}.items() if v},
         )
-        effective_timeout = self._tool_timeout if timeout is None else max(0.1, float(timeout))
-        deadline = time.monotonic() + effective_timeout
-        while time.monotonic() < deadline:
-            remaining_ms = max(1, int((deadline - time.monotonic()) * 1000))
+        while time.monotonic() < call_deadline:
+            remaining_ms = max(1, int((call_deadline - time.monotonic()) * 1000))
             msg = self._result_sub.receive_with_timeout(remaining_ms)
             if msg is None:
                 break

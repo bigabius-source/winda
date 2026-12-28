@@ -157,3 +157,23 @@ def test_execute_uses_per_call_timeout_override(monkeypatch):
     )
     assert timed_out is True
     assert "0.1s" in result
+
+
+
+def test_expired_request_deadline_skips_tool_without_publishing(monkeypatch):
+    monkeypatch.setattr("local.participants.participant.get_config", lambda _name: {"id": "test"})
+    monkeypatch.setattr("local.tools.tool_dispatcher.time.monotonic", lambda: 10.0)
+    dispatcher = ToolDispatcher.__new__(ToolDispatcher)
+    dispatcher._tool_timeout = 30
+    dispatcher._last_sources = []
+    dispatcher._pub = FakePublisher()
+    dispatcher._result_sub = FakeSubscriber([])
+
+    result, timed_out = dispatcher.execute(
+        "web_search", {"query": "late"}, "query-1",
+        [{"function": {"name": "web_search"}}],
+        deadline=9.0,
+    )
+    assert timed_out is True
+    assert "deadline expired" in result
+    assert dispatcher._pub.calls == []
