@@ -3,6 +3,8 @@ from __future__ import annotations
 
 import ipaddress
 import logging
+from contextlib import contextmanager
+from dataclasses import dataclass
 import socket
 import time
 from urllib.parse import urljoin, urlsplit
@@ -27,8 +29,18 @@ _USER_AGENT = (
 _MAX_REDIRECTS = 5
 
 
-def _validate_url(url: str):
-    """Validate a public HTTP(S) destination to prevent SSRF and redirect abuse."""
+@dataclass(frozen=True)
+class _ValidatedURL:
+    parsed: object
+    host: str
+    addresses: tuple[str, ...]
+
+    def __getattr__(self, name: str):
+        return getattr(self.parsed, name)
+
+
+def _validate_url(url: str) -> _ValidatedURL:
+    """Validate a public HTTP(S) destination and retain the exact DNS answers."""
     try:
         parsed = urlsplit(url.strip())
         if parsed.scheme.lower() not in ("http", "https"):
@@ -39,6 +51,7 @@ def _validate_url(url: str):
             raise ValueError("Only standard HTTP/HTTPS ports are allowed.")
 
         host = parsed.hostname.rstrip(".").lower()
+        host = host.encode("idna").decode("ascii")
         if host == "localhost" or host.endswith((".localhost", ".local", ".internal")):
             raise ValueError("Local and internal network addresses are not allowed.")
 
@@ -46,17 +59,85 @@ def _validate_url(url: str):
             addresses = [ipaddress.ip_address(host)]
         except ValueError:
             try:
-                records = socket.getaddrinfo(host, parsed.port or (443 if parsed.scheme == "https" else 80),
-                                             type=socket.SOCK_STREAM)
+                records = socket.getaddrinfo(
+                    host,
+                    parsed.port or (443 if parsed.scheme == "https" else 80),
+                    type=socket.SOCK_STREAM,
+                )
             except OSError as exc:
                 raise ValueError(f"Could not resolve hostname: {host}") from exc
-            addresses = [ipaddress.ip_address(record[4][0]) for record in records]
+            addresses = list(dict.fromkeys(
+                ipaddress.ip_address(record[4][0]) for record in records
+            ))
 
         if not addresses or any(not address.is_global for address in addresses):
             raise ValueError("Private, loopback, link-local, and reserved IP addresses are not allowed.")
-        return parsed
+        return _ValidatedURL(parsed, host, tuple(str(address) for address in addresses))
     except (ValueError, TypeError) as exc:
         raise ValueError(f"Unsafe URL: {exc}") from exc
+
+
+class _PinnedNetworkBackend:
+    """Connect only to the public IPs validated for this request's hostname."""
+
+    def __init__(self, pinned: dict[str, tuple[str, ...]]) -> None:
+        import httpcore
+        self._backend = httpcore.SyncBackend()
+        self._pinned = {host.lower(): addresses for host, addresses in pinned.items()}
+
+    def connect_tcp(self, host, port, timeout=None, local_address=None, socket_options=None):
+        addresses = self._pinned.get(str(host).lower())
+        if not addresses:
+            raise OSError(f"No validated address was pinned for hostname {host!r}.")
+        last_error = None
+        for address in addresses:
+            try:
+                return self._backend.connect_tcp(
+                    address, port, timeout=timeout,
+                    local_address=local_address, socket_options=socket_options,
+                )
+            except OSError as exc:
+                last_error = exc
+        raise last_error or OSError(f"Could not connect to validated addresses for {host!r}.")
+
+    def connect_unix_socket(self, path, timeout=None, socket_options=None):
+        return self._backend.connect_unix_socket(
+            path, timeout=timeout, socket_options=socket_options
+        )
+
+    def sleep(self, seconds):
+        return self._backend.sleep(seconds)
+
+
+@contextmanager
+def _stream(url: str, validated: _ValidatedURL, remaining_timeout: float):
+    """Stream through a transport pinned to the DNS answers checked above.
+
+    The original hostname remains in the URL, preserving Host and TLS SNI while
+    the socket connects directly to a previously validated public IP.
+    """
+    import httpx
+
+    transport = httpx.HTTPTransport(trust_env=False)
+    transport._pool._network_backend = _PinnedNetworkBackend({
+        validated.host: validated.addresses,
+    })
+    read_timeout = min(remaining_timeout, 0.5)
+    timeout = httpx.Timeout(
+        connect=remaining_timeout,
+        read=read_timeout,
+        write=remaining_timeout,
+        pool=remaining_timeout,
+    )
+    with httpx.Client(transport=transport, trust_env=False) as client:
+        with client.stream(
+            "GET",
+            url,
+            timeout=timeout,
+            headers={"User-Agent": _USER_AGENT},
+            follow_redirects=False,
+        ) as response:
+            yield response
 
 
 class WebFetchTool(BaseTool):
@@ -109,15 +190,8 @@ class WebFetchTool(BaseTool):
             remaining_timeout = deadline - time.monotonic()
             if remaining_timeout <= 0:
                 raise TimeoutError(f"Web fetch exceeded overall timeout of {self._timeout}s.")
-            _validate_url(current_url)
-            with httpx.stream(
-                "GET",
-                current_url,
-                timeout=remaining_timeout,
-                headers={"User-Agent": _USER_AGENT},
-                follow_redirects=False,
-                trust_env=False,
-            ) as response:
+            validated = _validate_url(current_url)
+            with _stream(current_url, validated, remaining_timeout) as response:
                 if response.status_code in (301, 302, 303, 307, 308):
                     location = response.headers.get("location")
                     if location:
