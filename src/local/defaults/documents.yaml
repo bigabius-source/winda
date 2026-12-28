@@ -1,3 +1,5 @@
+# Deprecated legacy file: current DocumentService reads librarian.yaml.
+# Changes here are not used by the running application.
 id: search_library_tool
 collection: collective.documents
 chroma_path: .chroma
