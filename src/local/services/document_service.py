@@ -78,6 +78,8 @@ class DocumentService:
         """
         cfg = get_config(_CONFIG) or {}
         self._embed_model = embed_model or cfg.get("embed_model", "nomic-embed-text")
+        self._embedding_timeout = float(cfg.get("embedding_timeout", 120))
+        self._ollama_client = ollama.Client(timeout=self._embedding_timeout)
         self._chunk_size = cfg.get("chunk_size", 1500)
         self._chunk_overlap = cfg.get("chunk_overlap", 200)
         self._n_results = cfg.get("n_results", 5)
@@ -459,11 +461,11 @@ class DocumentService:
             return []
 
     def _embed_document(self, text: str) -> list[float]:
-        resp = ollama.embed(model=self._embed_model, input=f"search_document: {text}")
+        resp = self._ollama_client.embed(model=self._embed_model, input=f"search_document: {text}")
         return self._normalize(resp["embeddings"][0])
 
     def _embed_query(self, text: str) -> list[float]:
-        resp = ollama.embed(model=self._embed_model, input=f"search_query: {text}")
+        resp = self._ollama_client.embed(model=self._embed_model, input=f"search_query: {text}")
         return self._normalize(resp["embeddings"][0])
 
     @staticmethod
