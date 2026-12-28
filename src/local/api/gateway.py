@@ -43,6 +43,15 @@ from local.transport.zmq_pubsub import ZmqPublisher, ZmqSubscriber
 
 logger = logging.getLogger(__name__)
 
+def _positive_float(value, default: float) -> float:
+    try:
+        parsed = float(value)
+        return parsed if parsed > 0 and math.isfinite(parsed) else default
+    except (TypeError, ValueError):
+        return default
+
+
+
 # Package data location (populated by 'make dist'); dev fallback is frontend/dist/.
 _PACKAGE_STATIC = Path(__file__).resolve().parent / "static"
 _DEV_DIST = Path(__file__).resolve().parent.parent.parent.parent / "frontend" / "dist"
@@ -156,16 +165,16 @@ async def ws_chat(websocket: WebSocket, session_id: str) -> None:
             def _stream() -> None:
                 try:
                     generator_cfg = get_config("generator") or {}
-                    tool_timeout = float(generator_cfg.get("tool_timeout", 40))
+                    tool_timeout = _positive_float(generator_cfg.get("tool_timeout", 40), 40.0)
                     search_cfg = get_config("web_search") or {}
                     if search_cfg.get("provider", "noapi_google") in ("noapi_google", "google", "google_browser"):
                         tool_timeout = max(
                             tool_timeout,
-                            float(search_cfg.get("timeout", 30))
-                            + float(search_cfg.get("manual_captcha_timeout", 300))
+                            _positive_float(search_cfg.get("timeout", 30), 30.0)
+                            + _positive_float(search_cfg.get("manual_captcha_timeout", 300), 300.0)
                             + 30.0,
                         )
-                    session_timeout = tool_timeout + float(generator_cfg.get("ollama_timeout", 120)) + 60.0
+                    session_timeout = tool_timeout + _positive_float(generator_cfg.get("ollama_timeout", 120), 120.0) + 60.0
                     for env in session.stream(
                         query, attachments=attachments or None, native=native,
                         timeout=max(180.0, session_timeout),
