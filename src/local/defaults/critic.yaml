@@ -4,7 +4,7 @@ temperature: 0.0
 top_p: 0.95
 top_k: 64
 num_ctx: 32000
-grade_timeout: 30          # seconds; Prometheus can be slow on first call
+grade_timeout: 120          # seconds; Prometheus can be slow on first call
 
 # Default rubric (used when no tool called, no tool has a declared rubric, and no persona match)
 rubric: |
