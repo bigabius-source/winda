@@ -395,9 +395,22 @@ async def _search_google_async(query: str, max_results: int, timeout: float,
             context = browser.contexts[0] if browser.contexts else await browser.new_context()
             page = await context.new_page()
             try:
-                await page.goto(search_url, wait_until="domcontentloaded",
-                                timeout=max(1000, int((page_deadline-time.monotonic())*1000)))
                 current_intervention = None
+                try:
+                    await page.goto(
+                        search_url,
+                        wait_until="domcontentloaded",
+                        timeout=max(1000, int((page_deadline - time.monotonic()) * 1000)),
+                    )
+                except Exception as navigation_error:
+                    # A slow CAPTCHA/interstitial can time out navigation while
+                    # still leaving a usable challenge page in the browser.
+                    try:
+                        initial_html = await page.content()
+                    except Exception:
+                        raise navigation_error
+                    if not _google_intervention_status(page.url, initial_html):
+                        raise navigation_error
                 while True:
                     html = await page.content()
                     intervention = _google_intervention_status(page.url, html)
