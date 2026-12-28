@@ -213,6 +213,7 @@ class MemoryService:
         query: str,
         n: Optional[int] = None,
         user_id: str = "default",
+        embedding_timeout: float | None = None,
     ) -> list[dict[str, Any]]:
         """Return the top-n most relevant episodic engrams by meaning.
 
@@ -236,7 +237,7 @@ class MemoryService:
         """
         n = n or self._n_results
         fetch_n = n * 3
-        query_embedding = self._embed_query(query)
+        query_embedding = self._embed_query(query, timeout=embedding_timeout)
         effective_user_id = user_id or "default"
         where_clause: dict = {
             "$and": [
@@ -494,8 +495,9 @@ class MemoryService:
         resp = self._ollama_client.embeddings(model=self._embed_model, prompt=f"search_document: {text}")
         return self._normalize(resp["embedding"])
 
-    def _embed_query(self, text: str) -> list[float]:
-        resp = self._ollama_client.embeddings(model=self._embed_model, prompt=f"search_query: {text}")
+    def _embed_query(self, text: str, timeout: float | None = None) -> list[float]:
+        client = ollama.Client(timeout=float(timeout)) if timeout is not None else self._ollama_client
+        resp = client.embeddings(model=self._embed_model, prompt=f"search_query: {text}")
         return self._normalize(resp["embedding"])
 
     @staticmethod
