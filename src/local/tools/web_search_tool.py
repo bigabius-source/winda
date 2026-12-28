@@ -83,13 +83,18 @@ class WebSearchTool(BaseTool):
         sources = []
         try:
             if not query:
-                raise ValueError("Search query is empty.")
-            query_id = (
-                envelope.payload.get("query_id")
-                or envelope.metadata.get("query_id")
-                or self._active_query_id
-            )
-            result = self._search(query, on_captcha=captcha_activity, query_id=str(query_id or ""))
+                result = "[error: web_search requires a non-empty query]"
+            else:
+                query_id = (
+                    envelope.payload.get("query_id")
+                    or envelope.metadata.get("query_id")
+                    or self._active_query_id
+                )
+                result = self._search(
+                    query,
+                    on_captcha=captcha_activity,
+                    query_id=str(query_id or ""),
+                )
             if result.startswith("[error:"):
                 sources = []
             else:
