@@ -430,6 +430,7 @@ class TestConfigReload:
         assert agent._model == "existing-model"
         assert agent._options["temperature"] == original_temperature
         assert agent._options["top_p"] == 0.8
+        assert agent._tool_timeout_for("web_search") >= 360
 
     def test_reload_updates_tool_limits_and_native_prompts(self):
         agent = _make_agent(model="existing-model")
