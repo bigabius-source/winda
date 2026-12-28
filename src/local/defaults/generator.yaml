@@ -3,7 +3,7 @@ model: gemma4:e4b
 temperature: 1.0
 top_p: 0.95
 top_k: 64
-num_ctx: 131072
+num_ctx: 16384
 max_tool_iterations: 5
 tool_timeout: 40
 ollama_timeout: 120
