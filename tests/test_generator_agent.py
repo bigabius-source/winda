@@ -662,3 +662,33 @@ def test_query_cancellation_interrupts_the_active_request():
     agent._handle_query_cancelled(envelope)
 
     assert agent._active_cancel_event.is_set()
+
+
+
+@pytest.mark.parametrize("summary_role", ["system", "assistant"])
+def test_build_messages_folds_current_and_legacy_compaction_summaries_into_system(summary_role, monkeypatch):
+    agent = _make_agent(system_prompt="Be helpful.")
+    agent._conv.get_history = MagicMock(return_value=[
+        {"role": summary_role, "content": "[SUMMARY] Earlier conversation"},
+        {"role": "user", "content": "Recent question"},
+        {"role": "assistant", "content": "Recent answer"},
+    ])
+
+    def config(name):
+        if name == "compaction":
+            return {"summary_prefix": "[SUMMARY]"}
+        return {"max_attachment_chars": 8000}
+
+    monkeypatch.setattr("local.agents.generator_agent.get_config", config)
+    messages = agent._build_messages("Follow up", session_id="session-1")
+
+    assert messages[0]["role"] == "system"
+    assert "Be helpful." in messages[0]["content"]
+    assert "[SUMMARY] Earlier conversation" in messages[0]["content"]
+    assert messages[1] == {"role": "user", "content": "Recent question"}
+    assert messages[2] == {"role": "assistant", "content": "Recent answer"}
+    assert not any(
+        message.get("role") == "assistant"
+        and (message.get("content") or "").startswith("[SUMMARY]")
+        for message in messages
+    )

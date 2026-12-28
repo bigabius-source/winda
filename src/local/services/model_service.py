@@ -155,11 +155,14 @@ class ModelService(BaseService):
         summary_history = history[:tail_start]
         tail_messages = [dict(message) for message in history[tail_start:]]
 
+        summary_prefix = cmp_cfg["summary_prefix"]
         convo_text = []
         for message in summary_history:
             role = message.get("role", "")
             content = message.get("content") or ""
-            if role in ("user", "assistant", "tool") and content:
+            if role == "system" and content:
+                convo_text.append(f"SUMMARY: {content}")
+            elif role in ("user", "assistant", "tool") and content:
                 convo_text.append(f"{role.upper()}: {content}")
             tool_calls = message.get("tool_calls") or []
             for tool_call in tool_calls:
@@ -172,21 +175,28 @@ class ModelService(BaseService):
         compaction_system = cmp_cfg["system_prompt"].strip()
 
         client = ollama.Client(timeout=ollama_timeout)
-        resp = client.chat(
-            model=model,
-            messages=[
-                {"role": "system", "content": compaction_system},
-                {"role": "user", "content": summary_input},
-            ],
-            stream=False,
-            options=options,
-        )
+        try:
+            resp = client.chat(
+                model=model,
+                messages=[
+                    {"role": "system", "content": compaction_system},
+                    {"role": "user", "content": summary_input},
+                ],
+                stream=False,
+                options=options,
+            )
+        finally:
+            close_client = getattr(client, "close", None)
+            if callable(close_client):
+                try:
+                    close_client()
+                except Exception:
+                    logger.debug("ModelService: closing compaction Ollama client failed", exc_info=True)
         summary_text = (resp.message.content or "").strip()
         if not summary_text:
             raise RuntimeError("The model returned an empty compaction summary.")
 
-        summary_prefix = cmp_cfg["summary_prefix"]
-        new_messages = [{"role": "assistant", "content": f"{summary_prefix} {summary_text}"}] + tail_messages
+        new_messages = [{"role": "system", "content": f"{summary_prefix} {summary_text}"}] + tail_messages
         total_chars = sum(len(m.get("content") or "") for m in new_messages)
         tokens_estimated_after = total_chars // 4
 

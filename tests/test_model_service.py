@@ -62,6 +62,7 @@ def test_compaction_uses_models_default_and_finite_timeout(monkeypatch):
     assert isinstance(result, CompactionResult)
     assert result.summary == "Short summary"
     assert result.error == ""
+    client.close.assert_called_once()
 
 
 def test_compaction_prefers_cli_model_override(monkeypatch):
@@ -117,6 +118,7 @@ def test_compaction_keeps_complete_tool_call_turn_and_summarizes_only_prefix(mon
     assert "Earlier question" in summary_input
     assert "Find something" not in summary_input
     compacted = service._conv.replace_messages_if_revision.call_args.args[1]
+    assert compacted[0]["role"] == "system"
     assert compacted[0]["content"] == "[SUMMARY] Earlier summary"
     assert compacted[1:] == history[2:]
 
@@ -167,3 +169,36 @@ def test_compaction_waits_for_active_generation_session_lock(tmp_path):
     assert entered.wait(1.0)
     worker.join(timeout=1.0)
     assert not worker.is_alive()
+
+
+
+def test_recompaction_carries_forward_the_previous_system_summary(monkeypatch):
+    service = _service()
+    history = [
+        {"role": "system", "content": "[SUMMARY] Older context"},
+        {"role": "user", "content": "Earlier question"},
+        {"role": "assistant", "content": "Earlier answer"},
+        {"role": "user", "content": "Recent question"},
+        {"role": "assistant", "content": "Recent answer"},
+    ]
+    service._conv.get_history_snapshot.return_value = (history, 2)
+    configs = {
+        "generator": {"models": {"default": "gemma4:e4b"}, "ollama_timeout": 7},
+        "compaction": {
+            "tail_turns": 1,
+            "system_prompt": "Summarize.",
+            "summary_prefix": "[SUMMARY]",
+        },
+    }
+    monkeypatch.setattr("local.services.model_service.get_config", lambda name: configs[name])
+    client = MagicMock()
+    client.chat.return_value = SimpleNamespace(message=SimpleNamespace(content="Updated summary"))
+    monkeypatch.setattr("ollama.Client", MagicMock(return_value=client))
+
+    service._compact(_envelope())
+
+    summary_input = client.chat.call_args.kwargs["messages"][1]["content"]
+    assert "[SUMMARY] Older context" in summary_input
+    compacted = service._conv.replace_messages_if_revision.call_args.args[1]
+    assert compacted[0] == {"role": "system", "content": "[SUMMARY] Updated summary"}
+    assert compacted[1:] == history[3:]

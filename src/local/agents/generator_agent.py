@@ -431,6 +431,22 @@ class GeneratorAgent(BaseAgent):
             {key: value for key, value in item.items() if key != "query_id"}
             for item in self._conv.get_history(session_id)
         ]
+        compaction_cfg = get_config("compaction") or {}
+        summary_prefix = str(compaction_cfg.get("summary_prefix") or "[SUMMARY]")
+        summary_parts: list[str] = []
+        while history and history[0].get("role") == "system":
+            summary = (history.pop(0).get("content") or "").strip()
+            if summary:
+                summary_parts.append(summary)
+        # Migrate summaries written by older versions as assistant messages.
+        if (
+            history
+            and history[0].get("role") == "assistant"
+            and str(history[0].get("content") or "").startswith(summary_prefix)
+        ):
+            summary = (history.pop(0).get("content") or "").strip()
+            if summary:
+                summary_parts.append(summary)
         messages: list[dict] = []
         if native:
             system_text = self._native_system_prompt
@@ -463,6 +479,8 @@ class GeneratorAgent(BaseAgent):
                     f" ({critique['rubric_name']} rubric, score {critique['score']}/5):]"
                     f"\n{critique['feedback']}"
                 )
+        if summary_parts:
+            system_text += "\n\n" + "\n\n".join(summary_parts)
         if system_text:
             messages.append({"role": "system", "content": system_text})
         messages.extend(history)
