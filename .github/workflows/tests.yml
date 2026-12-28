@@ -39,7 +39,21 @@ jobs:
         run: python -m pytest -q
       - name: Run critical Ruff checks
         run: python -m ruff check --select F821,F822,F823,F811 src tests
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - name: Test and build frontend
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm test
+          npm run build
+      - name: Include frontend in Python package
+        run: python -c "import shutil; shutil.copytree('frontend/dist', 'src/local/api/static', dirs_exist_ok=True)"
       - name: Build wheel and verify packaged runtime files
         run: |
           python -m pip wheel --no-deps --wheel-dir dist .
-          python -c "import glob, zipfile; p=glob.glob('dist/*.whl')[0]; z=zipfile.ZipFile(p); required={'local/cli.py','local/tools/google_search.py','local/defaults/web_search.yaml','local/defaults/web_fetch.yaml','local/defaults/persona.yaml','local/defaults/set_the_stage.yaml','local/defaults/librarian.yaml'}; missing=required-set(z.namelist()); assert not missing, f'Missing wheel files: {sorted(missing)}'; print(f'Wheel smoke test passed: {p}')"
+          python -c "import glob, zipfile; p=glob.glob('dist/*.whl')[0]; z=zipfile.ZipFile(p); names=set(z.namelist()); required={'local/cli.py','local/tools/google_search.py','local/defaults/web_search.yaml','local/defaults/web_fetch.yaml','local/defaults/persona.yaml','local/defaults/set_the_stage.yaml','local/defaults/librarian.yaml','local/api/static/index.html'}; missing=required-names; assert not missing, f'Missing wheel files: {sorted(missing)}'; print(f'Wheel smoke test passed: {p}')"
