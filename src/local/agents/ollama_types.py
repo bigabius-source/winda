@@ -49,9 +49,12 @@ def make_assistant_msg(content: str, thinking: str | None, tool_calls: list | No
     return msg
 
 
-def make_tool_result_msg(name: str, result: str) -> dict:
-    """Build a tool-result turn dict for the Ollama messages array."""
-    return {"role": "tool", "content": result, "name": name}
+def make_tool_result_msg(name: str, result: str, sources: list | None = None) -> dict:
+    """Build a tool-result turn dict, retaining source metadata for history."""
+    message = {"role": "tool", "content": result, "name": name}
+    if sources:
+        message["sources"] = sources
+    return message
 
 
 def clean_for_history(m: dict) -> dict:
