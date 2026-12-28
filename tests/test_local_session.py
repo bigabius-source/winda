@@ -311,6 +311,7 @@ def test_stream_waits_for_probe_echo_before_sending_query(monkeypatch):
         TRANSPORT_PROBE,
         TRANSPORT_PROBE,
         QUERY_RECEIVED,
+        QUERY_CANCELLED,
     ]
     assert events and events[0].subject == TRANSPORT_PROBE
     assert subscriber_closed.is_set()
