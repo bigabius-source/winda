@@ -3,10 +3,10 @@ from __future__ import annotations
 
 import logging
 import re
-from urllib.parse import urlsplit
 from collections import OrderedDict
 from datetime import date
 from threading import Lock
+from urllib.parse import urlsplit
 
 from local.config_loader import get_config
 from local.protocol.envelope import MessageEnvelope
@@ -21,6 +21,23 @@ logger = logging.getLogger(__name__)
 CONFIG_NAME = "web_search"
 
 
+def _positive_int(value, default: int) -> int:
+    try:
+        return max(1, int(value))
+    except (TypeError, ValueError):
+        logger.warning("Invalid positive integer setting %r; using %s", value, default)
+        return default
+
+
+def _positive_float(value, default: float) -> float:
+    try:
+        parsed = float(value)
+        return parsed if parsed > 0 else default
+    except (TypeError, ValueError):
+        logger.warning("Invalid positive number setting %r; using %s", value, default)
+        return default
+
+
 class WebSearchTool(BaseTool):
     TOOL_NAME = "web_search"
     ACTIVITY_SUBJECT = TOOL_ACTIVITY_WEB_SEARCH
@@ -31,10 +48,10 @@ class WebSearchTool(BaseTool):
         cfg = get_config(CONFIG_NAME) or {}
         self._provider = cfg.get("provider", "noapi_google")
         self._searxng_url = cfg.get("searxng_url", "http://127.0.0.1:8080")
-        self._max_results = int(cfg.get("max_results", 5))
-        self._timeout = float(cfg.get("timeout", 30))
-        self._captcha_timeout = float(cfg.get("manual_captcha_timeout", 300))
-        self._google_searches_per_query = max(1, int(cfg.get("google_searches_per_query", 1)))
+        self._max_results = _positive_int(cfg.get("max_results", 5), 5)
+        self._timeout = _positive_float(cfg.get("timeout", 30), 30.0)
+        self._captcha_timeout = _positive_float(cfg.get("manual_captcha_timeout", 300), 300.0)
+        self._google_searches_per_query = _positive_int(cfg.get("google_searches_per_query", 1), 1)
         self._google_query_lock = Lock()
         self._google_queries_used: OrderedDict[str, int] = OrderedDict()
         super().__init__(TOOL_CALL_WEB_SEARCH)
@@ -44,11 +61,12 @@ class WebSearchTool(BaseTool):
         cfg = get_config(CONFIG_NAME) or {}
         self._provider = cfg.get("provider", self._provider)
         self._searxng_url = cfg.get("searxng_url", self._searxng_url)
-        self._max_results = int(cfg.get("max_results", self._max_results))
-        self._timeout = float(cfg.get("timeout", self._timeout))
-        self._captcha_timeout = float(cfg.get("manual_captcha_timeout", self._captcha_timeout))
-        self._google_searches_per_query = max(
-            1, int(cfg.get("google_searches_per_query", self._google_searches_per_query))
+        self._max_results = _positive_int(cfg.get("max_results", self._max_results), self._max_results)
+        self._timeout = _positive_float(cfg.get("timeout", self._timeout), self._timeout)
+        self._captcha_timeout = _positive_float(cfg.get("manual_captcha_timeout", self._captcha_timeout), self._captcha_timeout)
+        self._google_searches_per_query = _positive_int(
+            cfg.get("google_searches_per_query", self._google_searches_per_query),
+            self._google_searches_per_query,
         )
         args = envelope.payload.get("args", {})
         query = args.get("query") or args.get("queries") or ""
