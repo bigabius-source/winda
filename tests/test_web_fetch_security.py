@@ -88,3 +88,31 @@ def test_httpx_transport_accepts_pinned_network_backend():
     transport._pool._network_backend = pinned
     assert transport._pool._network_backend is pinned
     transport.close()
+
+
+
+def test_pinned_backend_retries_other_validated_public_addresses():
+    import httpcore
+    from local.tools.web_fetch_tool import _PinnedNetworkBackend
+
+    attempted = []
+
+    class FakeBackend:
+        def connect_tcp(self, host, port, **kwargs):
+            attempted.append(host)
+            if host == "93.184.216.34":
+                raise httpcore.ConnectError("unreachable")
+            return "connected"
+
+        def connect_unix_socket(self, *args, **kwargs):
+            raise AssertionError("unix sockets are not used")
+
+        def sleep(self, seconds):
+            return None
+
+    backend = _PinnedNetworkBackend({
+        "example.com": ("93.184.216.34", "1.1.1.1"),
+    })
+    backend._backend = FakeBackend()
+    assert backend.connect_tcp("example.com", 443) == "connected"
+    assert attempted == ["93.184.216.34", "1.1.1.1"]
