@@ -362,6 +362,13 @@ def test_process_uses_profile_requires_matching_command_line(tmp_path, monkeypat
     )
     assert google_search_module._process_uses_profile(12345, profile) is False
 
+    monkeypatch.setattr(
+        google_search_module,
+        "_process_command_line",
+        lambda pid: f"chrome --user-data-dir=/other/profile --log-path={profile}",
+    )
+    assert google_search_module._process_uses_profile(12345, profile) is False
+
     monkeypatch.setattr(google_search_module, "_process_command_line", lambda pid: None)
     assert google_search_module._process_uses_profile(12345, profile) is None
 

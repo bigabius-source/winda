@@ -13,6 +13,7 @@ import atexit
 import json
 import logging
 import os
+import re
 import shutil
 import signal
 import socket
@@ -141,7 +142,8 @@ def _process_uses_profile(pid: int, profile: Path) -> bool | None:
         return None
     normalized_command = command_line.replace("\\", "/").replace('"', "").casefold()
     normalized_profile = str(profile.absolute()).replace("\\", "/").casefold()
-    return "--user-data-dir" in normalized_command and normalized_profile in normalized_command
+    pattern = r"--user-data-dir(?:=|\s+)" + re.escape(normalized_profile) + r"(?=\s|$)"
+    return re.search(pattern, normalized_command) is not None
 
 
 def _stop_browser() -> None:
