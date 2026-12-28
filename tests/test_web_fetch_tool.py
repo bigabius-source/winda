@@ -127,7 +127,7 @@ class TestFetch:
             _PinnedNetworkBackend,
         )
         timeout = client.stream.call_args.kwargs["timeout"]
-        assert timeout.read == pytest.approx(0.5)
+        assert timeout.read == pytest.approx(2.0)
 
     def test_overall_deadline_stops_slow_drip_responses(self):
         tool = _make_tool(max_chars=1000)
