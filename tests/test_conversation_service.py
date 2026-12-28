@@ -202,6 +202,24 @@ class TestSchemaMigration:
         sessions = svc.list_sessions()
         assert sessions[0]["title"] == "explain gravity"
 
+    def test_new_format_load_initializes_visible_transcript(self, tmp_path):
+        import json
+        hist_file = tmp_path / "history.json"
+        history = [
+            {"role": "user", "content": "before compaction"},
+            {"role": "assistant", "content": "answer"},
+        ]
+        hist_file.write_text(json.dumps({
+            "s1": {
+                "messages": history,
+                "started_at": 1.0,
+                "last_active": 2.0,
+                "title": "before compaction",
+            }
+        }))
+        svc = ConversationService(persist_path=str(hist_file))
+        assert svc.get_transcript("s1") == history
+
     def test_new_format_loaded_correctly(self, tmp_path):
         import json
         hist_file = tmp_path / "history.json"
