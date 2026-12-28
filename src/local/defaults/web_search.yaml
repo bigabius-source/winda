@@ -1,4 +1,6 @@
 id: web_search_tool
+critique_rubric_name: "style"
+critique_priority: 10
 provider: noapi_google    # noapi_google | google_browser | searxng | mock
 searxng_url: http://127.0.0.1:8080
 max_results: 5
