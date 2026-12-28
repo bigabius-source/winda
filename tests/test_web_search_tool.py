@@ -269,9 +269,18 @@ class TestGoogleProvider:
             "local.tools.google_search.google_search",
             return_value="Google results",
         ) as google_search:
-            result = tool._search("latest Ollama release")
+            result = tool._search("latest Ollama release", query_id="query-1")
         google_search.assert_called_once_with("latest Ollama release", 3, 5, 300, None)
         assert result == "Google results"
+
+    def test_missing_query_id_uses_searxng_instead_of_unlimited_google(self):
+        tool = _make_tool(provider="noapi_google")
+        with patch.object(tool, "_searxng_search", return_value="backup") as searxng, patch(
+            "local.tools.google_search.google_search"
+        ) as google:
+            assert tool._search("query") == "backup"
+        searxng.assert_called_once_with("query")
+        google.assert_not_called()
 
     def test_google_alias_uses_native_search_backend(self):
         tool = _make_tool(provider="google")
@@ -279,7 +288,7 @@ class TestGoogleProvider:
             "local.tools.google_search.google_search",
             return_value="Google results",
         ) as google_search:
-            result = tool._search("test")
+            result = tool._search("test", query_id="query-1")
         google_search.assert_called_once_with("test", 3, 5, 300, None)
         assert result == "Google results"
 
