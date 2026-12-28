@@ -63,6 +63,23 @@ class TestGetHistory:
         svc.append_messages("s1", msgs)
         assert svc.get_history("s1") == msgs
 
+    def test_transcript_is_not_replaced_by_model_compaction(self):
+        svc = _svc()
+        svc.append_messages("s1", [
+            {"role": "user", "content": "first question"},
+            {"role": "assistant", "content": "first answer"},
+        ])
+        svc.replace_messages("s1", [
+            {"role": "assistant", "content": "[SUMMARY] first question and answer"},
+        ])
+        assert svc.get_history("s1") == [
+            {"role": "assistant", "content": "[SUMMARY] first question and answer"},
+        ]
+        assert svc.get_transcript("s1") == [
+            {"role": "user", "content": "first question"},
+            {"role": "assistant", "content": "first answer"},
+        ]
+
     def test_returns_copy_not_reference(self):
         svc = _svc()
         svc.append_turn("s1", "q", "a")
