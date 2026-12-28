@@ -10,7 +10,9 @@ from __future__ import annotations
 import asyncio
 import atexit
 import logging
+import json
 import os
+import signal
 import shutil
 import socket
 import subprocess
@@ -29,6 +31,7 @@ logger = logging.getLogger(__name__)
 
 _PROCESS: subprocess.Popen | None = None
 _PORT: int | None = None
+_PID: int | None = None
 _PROCESS_LOCK = threading.Lock()
 _SEARCH_LOCK = threading.Lock()
 
@@ -82,12 +85,34 @@ def _free_port() -> int:
         return int(sock.getsockname()[1])
 
 
+def _pid_is_running(pid: int) -> bool:
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def _cdp_is_alive(port: int) -> bool:
+    try:
+        response = httpx.get(
+            f"http://127.0.0.1:{port}/json/version", timeout=0.75, trust_env=False
+        )
+        response.raise_for_status()
+        return bool(response.json().get("webSocketDebuggerUrl"))
+    except Exception:
+        return False
+
+
 def _stop_browser() -> None:
-    global _PROCESS, _PORT
+    global _PROCESS, _PORT, _PID
     with _PROCESS_LOCK:
-        process = _PROCESS
+        process, pid, port = _PROCESS, _PID, _PORT
         _PROCESS = None
         _PORT = None
+        _PID = None
     if process is not None and process.poll() is None:
         try:
             process.terminate()
@@ -95,27 +120,66 @@ def _stop_browser() -> None:
         except Exception:
             try:
                 process.kill()
+                process.wait(timeout=2)
             except Exception:
                 pass
+    elif pid is not None and port is not None and _pid_is_running(pid) and _cdp_is_alive(port):
+        # Chromium can survive a crashed Winda process. Only terminate the
+        # saved PID while its dedicated CDP endpoint is still alive.
+        try:
+            os.kill(pid, signal.SIGTERM)
+            deadline = time.monotonic() + 4
+            while time.monotonic() < deadline and _pid_is_running(pid):
+                time.sleep(0.1)
+            if _pid_is_running(pid) and os.name != "nt":
+                os.kill(pid, signal.SIGKILL)
+        except (ProcessLookupError, PermissionError, OSError):
+            pass
+    try:
+        (get_data_dir() / "google-browser-profile" / "winda-cdp.json").unlink(missing_ok=True)
+    except OSError:
+        pass
 
 
 atexit.register(_stop_browser)
 
 
 def _browser_endpoint(timeout: float = 12.0) -> str:
-    global _PROCESS, _PORT
+    global _PROCESS, _PORT, _PID
     with _PROCESS_LOCK:
         if _PROCESS is not None and _PROCESS.poll() is not None:
             _PROCESS = None
             _PORT = None
+            _PID = None
+
+        profile = get_data_dir() / "google-browser-profile"
+        profile.mkdir(parents=True, exist_ok=True)
+        state_path = profile / "winda-cdp.json"
+
+        if _PROCESS is None and _PORT is None and state_path.is_file():
+            try:
+                saved = json.loads(state_path.read_text(encoding="utf-8"))
+                saved_pid, saved_port = int(saved["pid"]), int(saved["port"])
+            except (OSError, ValueError, KeyError, TypeError, json.JSONDecodeError):
+                state_path.unlink(missing_ok=True)
+            else:
+                if _pid_is_running(saved_pid) and _cdp_is_alive(saved_port):
+                    _PID, _PORT = saved_pid, saved_port
+                    return f"http://127.0.0.1:{saved_port}"
+                if _pid_is_running(saved_pid):
+                    raise RuntimeError(
+                        "A previous Winda Chromium process still owns the browser profile "
+                        "but its CDP endpoint is unavailable. Close that Chromium window "
+                        "and restart Winda."
+                    )
+                state_path.unlink(missing_ok=True)
+
         if _PROCESS is None:
             executable = _find_browser()
-            profile = get_data_dir() / "google-browser-profile"
-            profile.mkdir(parents=True, exist_ok=True)
             port = _free_port()
             command = [
                 executable,
-                f"--remote-debugging-address=127.0.0.1",
+                "--remote-debugging-address=127.0.0.1",
                 f"--remote-debugging-port={port}",
                 f"--user-data-dir={profile}",
                 "--no-first-run",
@@ -130,7 +194,12 @@ def _browser_endpoint(timeout: float = 12.0) -> str:
             else:
                 kwargs["start_new_session"] = True
             _PROCESS = subprocess.Popen(command, **kwargs)
-            _PORT = port
+            _PID, _PORT = _PROCESS.pid, port
+            temp_state = state_path.with_suffix(".tmp")
+            temp_state.write_text(
+                json.dumps({"pid": _PID, "port": _PORT}), encoding="utf-8"
+            )
+            os.replace(temp_state, state_path)
 
         port = _PORT
         deadline = time.monotonic() + timeout
@@ -139,15 +208,12 @@ def _browser_endpoint(timeout: float = 12.0) -> str:
             if _PROCESS is None or _PROCESS.poll() is not None:
                 _PROCESS = None
                 _PORT = None
+                _PID = None
+                state_path.unlink(missing_ok=True)
                 raise RuntimeError("The Google browser exited during startup.")
-            try:
-                response = httpx.get(f"{endpoint}/json/version", timeout=0.5,
-                                     trust_env=False)
-                response.raise_for_status()
-                if response.json().get("webSocketDebuggerUrl"):
-                    return endpoint
-            except Exception:
-                time.sleep(0.15)
+            if _cdp_is_alive(port):
+                return endpoint
+            time.sleep(0.2)
         raise TimeoutError("The Google browser did not expose its local CDP endpoint.")
 
 
