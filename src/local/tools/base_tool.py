@@ -7,7 +7,10 @@ built dynamically; otherwise add a 'schema:' key to config/<CONFIG_NAME>.yaml.
 from __future__ import annotations
 
 import logging
+import threading
 import time
+import uuid
+from collections import OrderedDict
 from abc import abstractmethod
 from contextlib import contextmanager
 from enum import Enum
@@ -17,9 +20,9 @@ from local.config_loader import ConfigManager, get_config
 from local.participants.participant import Participant
 from local.protocol.envelope import MessageEnvelope
 from local.protocol.messages import ToolActivity, ToolResult, ToolSchema, ToolTransition
-from local.protocol.subjects import TOOL_SCHEMA_REQUEST
-from local.transport.bus_config import PROXY_FRONTEND_ADDR, make_participant_bus
-from local.transport.zmq_pubsub import ZmqPublisher
+from local.protocol.subjects import TOOL_CANCELLED, TOOL_SCHEMA_REQUEST, TRANSPORT_PROBE
+from local.transport.bus_config import PROXY_BACKEND_ADDR, PROXY_FRONTEND_ADDR, make_participant_bus
+from local.transport.zmq_pubsub import ZmqPublisher, ZmqSubscriber
 
 logger = logging.getLogger(__name__)
 
@@ -54,6 +57,10 @@ class BaseTool(Participant):
         self._state = ToolState.IDLE
         self._active_query_id = ""
         self._active_session_id = ""
+        self._active_tool_call_id = ""
+        self._cancel_lock = threading.Lock()
+        self._active_cancel_event = threading.Event()
+        self._pending_cancelled: OrderedDict[str, str] = OrderedDict()
 
     def _build_schema(self) -> dict:
         """Return the OpenAI-compatible function schema for this tool.
@@ -166,7 +173,80 @@ class BaseTool(Participant):
     def _handle_extra(self, envelope: MessageEnvelope) -> None:
         """Handle extra subscribed subjects. Override in subclasses."""
 
+    def _handle_tool_cancelled(self, envelope: MessageEnvelope) -> None:
+        payload = envelope.payload
+        if payload.get("tool") != self.TOOL_NAME:
+            return
+        tool_call_id = str(payload.get("tool_call_id") or envelope.correlation_id or "")
+        query_id = str(payload.get("query_id") or envelope.metadata.get("query_id", ""))
+        if not tool_call_id:
+            return
+        with self._cancel_lock:
+            if (
+                tool_call_id == self._active_tool_call_id
+                and query_id == self._active_query_id
+            ):
+                self._active_cancel_event.set()
+                return
+            self._pending_cancelled[tool_call_id] = query_id
+            self._pending_cancelled.move_to_end(tool_call_id)
+            while len(self._pending_cancelled) > 128:
+                self._pending_cancelled.popitem(last=False)
+
+    def _start_cancellation_listener(self) -> None:
+        ready_event = threading.Event()
+        threading.Thread(
+            target=self._listen_for_cancellations,
+            args=(ready_event,),
+            name=f"{self.id}-cancellations",
+            daemon=True,
+        ).start()
+        if not ready_event.wait(4.0):
+            logger.error("%s: tool cancellation subscriber did not become ready", self.id)
+
+    def _listen_for_cancellations(self, ready_event: threading.Event) -> None:
+        sub = None
+        try:
+            sub = ZmqSubscriber(
+                PROXY_BACKEND_ADDR,
+                subscriptions=[TOOL_CANCELLED, TRANSPORT_PROBE],
+                bind=False,
+            )
+            with self._thread_publisher() as publisher:
+                probe_id = uuid.uuid4().hex
+                probe = MessageEnvelope.create(
+                    message_type="transport_probe",
+                    subject=TRANSPORT_PROBE,
+                    sender_id=self.id,
+                    payload={},
+                    correlation_id=probe_id,
+                )
+                ready_deadline = time.monotonic() + 3.0
+                while time.monotonic() < ready_deadline and not ready_event.is_set():
+                    publisher.publish(probe)
+                    message = sub.receive_with_timeout(100)
+                    if message is None:
+                        continue
+                    if message.subject == TRANSPORT_PROBE and message.correlation_id == probe_id:
+                        ready_event.set()
+                    elif message.subject == TOOL_CANCELLED:
+                        self._handle_tool_cancelled(message)
+                if not ready_event.is_set():
+                    logger.error("%s: tool cancellation subscription probe timed out", self.id)
+                    ready_event.set()
+                while True:
+                    message = sub.receive_with_timeout(200)
+                    if message is not None and message.subject == TOOL_CANCELLED:
+                        self._handle_tool_cancelled(message)
+        except Exception:
+            logger.exception("%s: tool cancellation listener failed", self.id)
+            ready_event.set()
+        finally:
+            if sub is not None:
+                sub.close()
+
     def run(self) -> None:
+        self._start_cancellation_listener()
         try:
             self._announce_schema()
         except Exception as exc:
@@ -196,6 +276,13 @@ class BaseTool(Participant):
                     envelope.payload.get("session_id")
                     or envelope.metadata.get("session_id", "")
                 )
+                with self._cancel_lock:
+                    self._active_tool_call_id = cid
+                    self._active_cancel_event = threading.Event()
+                    if cid in self._pending_cancelled:
+                        pending_query_id = self._pending_cancelled.pop(cid)
+                        if pending_query_id == self._active_query_id:
+                            self._active_cancel_event.set()
                 self._do_transition("REQUEST", correlation_id=cid)
                 try:
                     self._handle_request(envelope)
@@ -213,6 +300,9 @@ class BaseTool(Participant):
                 finally:
                     self._active_query_id = ""
                     self._active_session_id = ""
+                    with self._cancel_lock:
+                        self._active_tool_call_id = ""
+                        self._active_cancel_event = threading.Event()
             else:
                 try:
                     self._handle_extra(envelope)

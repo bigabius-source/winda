@@ -12,7 +12,9 @@ import time
 import uuid
 
 from local.participants.participant import Participant
+from local.protocol.envelope import MessageEnvelope
 from local.protocol.messages import ToolCall
+from local.protocol.subjects import TOOL_CANCELLED
 from local.transport.bus_config import PROXY_BACKEND_ADDR, PROXY_FRONTEND_ADDR
 from local.transport.zmq_pubsub import ZmqPublisher, ZmqSubscriber
 
@@ -135,7 +137,30 @@ class ToolDispatcher(Participant):
             # Unrelated and late results are discarded. They cannot safely be
             # replayed because every invocation has its own unique ID.
 
-        if cancel_event is not None and cancel_event.is_set():
+        cancelled = cancel_event is not None and cancel_event.is_set()
+        reason = "client_cancelled" if cancelled else "timeout"
+        try:
+            self._pub.publish(MessageEnvelope.create(
+                message_type="tool_cancelled",
+                subject=TOOL_CANCELLED,
+                sender_id=self.id,
+                payload={
+                    "tool": name,
+                    "tool_call_id": tool_call_id,
+                    "query_id": correlation_id,
+                    "session_id": session_id,
+                    "reason": reason,
+                },
+                correlation_id=tool_call_id,
+                metadata={
+                    key: value
+                    for key, value in {"query_id": correlation_id, "session_id": session_id}.items()
+                    if value
+                },
+            ))
+        except Exception:
+            logger.warning("ToolDispatcher: failed to cancel tool %r call %s", name, tool_call_id, exc_info=True)
+        if cancelled:
             return f"[error: tool {name!r} cancelled by the client]", True
         logger.warning("ToolDispatcher: tool %r timed out after %.1fs", name, effective_timeout)
         return f"[error: tool {name!r} timed out after {effective_timeout:.1f}s without a result]", True

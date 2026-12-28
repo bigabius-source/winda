@@ -12,7 +12,8 @@ ANSWER_DIALOG = "answer.dialog"
 TOOL_SCHEMA = "tool.schema"              # tools announce JSON schema on startup
 TOOL_SCHEMA_REQUEST = "tool.schema.request"  # generator broadcasts on startup; tools re-announce
 
-# Tool bus — calls (tool_dispatcher → tools) and results (tools → tool_dispatcher)
+# Tool bus — calls, results, and cancellation
+TOOL_CANCELLED = "tool.cancelled"  # ToolDispatcher asks the active tool to stop.
 TOOL_CALL_WEB_SEARCH = "tool.call.web_search"
 TOOL_RESULT_WEB_SEARCH = "tool.result.web_search"
 TOOL_CALL_WEB_FETCH = "tool.call.web_fetch"

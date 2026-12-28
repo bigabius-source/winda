@@ -200,3 +200,43 @@ def test_execute_skips_tool_when_client_cancelled(monkeypatch):
     assert timed_out is True
     assert "cancelled" in result
     assert dispatcher._pub.calls == []
+
+
+
+def test_execute_publishes_cancellation_for_an_in_flight_tool(monkeypatch):
+    monkeypatch.setattr("local.participants.participant.get_config", lambda _name: {"id": "test"})
+    publisher = FakePublisher()
+    cancel_event = threading.Event()
+
+    class CancellingSubscriber:
+        def receive_with_timeout(self, _timeout_ms):
+            cancel_event.set()
+            return None
+
+    dispatcher = ToolDispatcher.__new__(ToolDispatcher)
+    dispatcher._tool_timeout = 30
+    dispatcher._pub = publisher
+    dispatcher._result_sub = CancellingSubscriber()
+
+    result, timed_out = dispatcher.execute(
+        "web_search",
+        {"query": "cancel me"},
+        "parent-query",
+        [{"function": {"name": "web_search"}}],
+        session_id="session-1",
+        cancel_event=cancel_event,
+    )
+
+    assert timed_out is True
+    assert "cancelled" in result
+    assert len(publisher.calls) == 2
+    cancelled = publisher.calls[1][0]
+    assert cancelled.subject == "tool.cancelled"
+    assert cancelled.correlation_id == publisher.calls[0][1]["correlation_id"]
+    assert cancelled.payload == {
+        "tool": "web_search",
+        "tool_call_id": cancelled.correlation_id,
+        "query_id": "parent-query",
+        "session_id": "session-1",
+        "reason": "client_cancelled",
+    }

@@ -7,6 +7,7 @@ from local.protocol.envelope import MessageEnvelope
 from local.protocol.subjects import (
     LIBRARY_COLLECTION_CREATED,
     TOOL_CALL_SEARCH_DOCUMENTS,
+    TOOL_CANCELLED,
 )
 from local.tools.search_library_tool import SearchLibraryTool
 from local.tools.web_search_tool import WebSearchTool
@@ -37,9 +38,9 @@ def test_handler_exception_publishes_correlated_tool_error_result():
     )
     subscriber.receive.side_effect = [envelope, KeyboardInterrupt()]
 
-    with patch.object(tool, "_announce_schema"), patch.object(
-        tool, "_handle_request", side_effect=RuntimeError("handler exploded")
-    ):
+    with patch.object(tool, "_start_cancellation_listener"), patch.object(
+        tool, "_announce_schema"
+    ), patch.object(tool, "_handle_request", side_effect=RuntimeError("handler exploded")):
         with pytest.raises(KeyboardInterrupt):
             tool.run()
 
@@ -75,7 +76,7 @@ def test_extra_event_handler_exception_does_not_stop_tool_loop():
     )
     subscriber.receive.side_effect = [extra_event, request, KeyboardInterrupt()]
 
-    with patch.object(
+    with patch.object(tool, "_start_cancellation_listener"), patch.object(
         tool,
         "_announce_schema",
         side_effect=[None, RuntimeError("schema refresh failed")],
@@ -87,3 +88,37 @@ def test_extra_event_handler_exception_does_not_stop_tool_loop():
 
     handle_request.assert_called_once_with(request)
 
+
+
+
+def test_base_tool_sets_active_cancellation_event_for_matching_tool_call():
+    config = {
+        "provider": "mock",
+        "searxng_url": "http://127.0.0.1:8080",
+        "max_results": 3,
+        "timeout": 5,
+    }
+    with patch("local.tools.base_tool.make_participant_bus") as make_bus, \
+         patch("local.tools.base_tool.get_config", return_value={"id": "test-tool"}), \
+         patch("local.tools.web_search_tool.get_config", return_value=config):
+        make_bus.return_value = (MagicMock(), MagicMock())
+        tool = WebSearchTool()
+
+    tool._active_query_id = "parent-query"
+    tool._active_tool_call_id = "tool-call-1"
+    envelope = MessageEnvelope.create(
+        message_type="tool_cancelled",
+        subject=TOOL_CANCELLED,
+        sender_id="dispatcher",
+        payload={
+            "tool": "web_search",
+            "tool_call_id": "tool-call-1",
+            "query_id": "parent-query",
+            "reason": "client_cancelled",
+        },
+        correlation_id="tool-call-1",
+    )
+
+    tool._handle_tool_cancelled(envelope)
+
+    assert tool._active_cancel_event.is_set()
