@@ -50,7 +50,7 @@ export function useChatStream(
       dispatch(raw);
       if (raw.type === "response") onResponseRef.current?.();
     });
-  }, [onMessage]);
+  }, [onMessage, sessionId]);
 
   const sendQuery = useCallback(
     (query: string, attachments?: Attachment[]) => {
