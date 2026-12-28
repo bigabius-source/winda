@@ -38,7 +38,7 @@ export function useChatStream(
       ? `${window.location.protocol === "https:" ? "wss" : "ws"}://${window.location.host}/ws/chat/${sessionId}`
       : `/ws/chat/${sessionId}`;
 
-  const { sendJson, onMessage, readyState } = useWebSocket(wsUrl);
+  const { sendJson, onMessage } = useWebSocket(wsUrl);
   const [state, dispatch] = useReducer(chatStreamReducer, initialChatStreamState);
   const onResponseRef = useRef(onResponse);
   onResponseRef.current = onResponse;
@@ -66,7 +66,7 @@ export function useChatStream(
       if (attachments?.length) payload.attachments = attachments;
       sendJson(payload);
     },
-    [sendJson, sessionId, wsUrl]
+    [sendJson]
   );
 
   const loadHistory = useCallback((msgs: ChatMessage[]) => {
