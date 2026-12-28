@@ -98,6 +98,7 @@ class ConfigManager:
                         if not isinstance(config.get("models"), dict):
                             config["models"] = {}
                         config["models"]["default"] = layer["model"]
+                    config.pop("model", None)
             else:
                 logger.warning("Ignoring config %s: expected a YAML mapping, got %s", path, type(layer).__name__)
 
