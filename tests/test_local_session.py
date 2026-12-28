@@ -57,3 +57,15 @@ def test_stream_yields_tool_event_with_parent_query_id(monkeypatch):
         RESPONSE_GENERATION,
         CRITIQUE,
     ]
+
+
+def test_stream_emits_explicit_timeout_response(monkeypatch):
+    monkeypatch.setattr(local_session, "ZmqSubscriber", FakeSubscriber)
+    session = local_session.LoCALSession(FakePublisher(), session_id="session-1")
+
+    events = list(session.stream("question", query_id="query-timeout", timeout=0))
+
+    assert len(events) == 1
+    assert events[0].subject == RESPONSE_GENERATION
+    assert events[0].payload["error"] is True
+    assert "timed out" in events[0].payload["answer"]
