@@ -55,7 +55,7 @@ This guide walks through installation step by step. No prior experience with Pyt
 ### Step 1 — Install Python
 
 1. Open your web browser and go to **https://www.python.org/downloads/**
-2. Click the large yellow **"Download Python 3.x.x"** button (any version 3.11 or newer is fine).
+2. Click the large yellow **"Download Python 3.x.x"** button (Python 3.11 or 3.12 is recommended).
 3. Open the downloaded file (it will be named something like `python-3.x.x-amd64.exe`).
 4. **Before clicking anything else:** at the bottom of the first screen, check the box that says **"Add Python to PATH"**. This step is easy to miss and causes problems if skipped.
 5. Click **"Install Now"** and wait for it to finish.
@@ -162,7 +162,8 @@ Your default browser will open to **http://localhost:8000** and you can start ch
 ### Every time you use LoCAL2
 
 1. Make sure the **Ollama llama icon** is visible in the system tray. If it's not there, open the Start menu, search for **Ollama**, and launch it. Wait about 30 seconds.
-2. Open Command Prompt and run `local2`. Google Search starts automatically with Winda.
+2. If you use multiple searches or Google fallback, start Docker Desktop and run `local2 searxng up` after a reboot. The SearXNG container stays running in the background.
+3. Open Command Prompt and run `local2`. Google Search starts automatically with Winda.
 
 ---
 
@@ -349,8 +350,8 @@ Kill the older PID if two appear.
 Clone the repo and install in editable mode:
 
 ```bash
-git clone https://github.com/rkoike88/LoCAL2
-cd LoCAL2
+git clone --branch gpt-development https://github.com/bigabius-source/winda.git
+cd winda
 python3 -m venv .venv && source .venv/bin/activate
 pip install -e ".[dev]"
 ```
@@ -374,7 +375,7 @@ make dist
 python -m build
 ```
 
-Run the comparison harness (requires LoCAL2 running on port 3000):
+Run the comparison harness (requires Winda running on port 8000):
 
 ```bash
 make harness                 # or: python -m harness.server
