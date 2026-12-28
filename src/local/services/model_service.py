@@ -119,7 +119,7 @@ class ModelService(BaseService):
             "temperature": gen_cfg.get("temperature", 1.0),
         }
         ollama_timeout = float(gen_cfg.get("ollama_timeout", 120))
-        tail_turns: int = cmp_cfg["tail_turns"]
+        tail_turns = max(1, min(20, int(cmp_cfg.get("tail_turns", 4))))
 
         history, history_revision = self._conv.get_history_snapshot(session_id)
         tokens_before = self._conv.get_token_count(session_id)
