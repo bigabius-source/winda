@@ -9,8 +9,6 @@ Spawned reactively when tool.schema arrives on the bus.
 from __future__ import annotations
 
 from datetime import datetime
-from pathlib import Path
-
 import yaml
 
 try:
@@ -30,12 +28,11 @@ try:
 except ImportError as exc:
     raise RuntimeError("PySide6 is required.") from exc
 
+from local.config_loader import ConfigManager, get_config
+from local.api.settings_api import validate_section
 from local.protocol.envelope import MessageEnvelope
 from local.protocol.messages import ConfigReload, ToolSchemaRequest
 
-
-def _repo_root() -> Path:
-    return Path(__file__).resolve().parents[3]
 
 
 # ---------------------------------------------------------------------------
@@ -64,9 +61,6 @@ class BaseObservabilityWindow(QWidget):
         self._title = title
         self._publisher = publisher
         self._config_name = config_name
-        self._config_path = (
-            _repo_root() / "config" / f"{config_name}.yaml" if config_name else None
-        )
 
         self.setWindowTitle(title)
         self.resize(width, height)
@@ -223,26 +217,34 @@ class BaseObservabilityWindow(QWidget):
         return container
 
     def _reload_editor(self) -> None:
-        if not self._config_path:
+        if not self._config_name:
             return
-        try:
-            self._editor.setPlainText(self._config_path.read_text(encoding="utf-8"))
-        except FileNotFoundError:
-            self._editor.setPlainText("")
+        config = get_config(self._config_name)
+        self._editor.setPlainText(
+            yaml.safe_dump(
+                config,
+                allow_unicode=True,
+                default_flow_style=False,
+                sort_keys=False,
+            )
+        )
 
     def _save_settings(self) -> None:
         text = self._editor.toPlainText()
         try:
-            yaml.safe_load(text)
-        except yaml.YAMLError as exc:
-            self._status_label.setText(f"YAML error: {exc}")
+            config = yaml.safe_load(text) or {}
+            if not isinstance(config, dict):
+                raise ValueError("The configuration root must be a YAML mapping.")
+            validate_section(self._config_name, config)
+        except (yaml.YAMLError, ValueError) as exc:
+            self._status_label.setText(f"Config error: {exc}")
             self._status_label.setStyleSheet("color: #cc4444;")
             return
 
         reply = QMessageBox.question(
             self,
             f"Save {self._config_name} config",
-            f"Save changes to config/{self._config_name}.yaml?",
+            f"Save changes to your local {self._config_name} settings?",
             QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
             QMessageBox.StandardButton.No,
         )
@@ -250,7 +252,7 @@ class BaseObservabilityWindow(QWidget):
             return
 
         try:
-            self._config_path.write_text(text, encoding="utf-8")
+            ConfigManager.save(self._config_name, config)
         except OSError as exc:
             self._status_label.setText(f"Write error: {exc}")
             self._status_label.setStyleSheet("color: #cc4444;")
