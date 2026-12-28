@@ -130,6 +130,15 @@ class TestClassificationFallback:
         agent._handle_generation(_make_envelope("Q", "A"))
         mock_memory.write_episodic.assert_called_once()
 
+    def test_writes_engram_when_classification_model_raises(self):
+        agent, mock_memory, mock_llm = _make_agent()
+        mock_llm.chat.side_effect = RuntimeError("classification model unavailable")
+
+        agent._handle_generation(_make_envelope("Q", "A", query_id="query-1"))
+
+        mock_memory.write_episodic.assert_called_once()
+        assert mock_memory.write_episodic.call_args.kwargs["query_id"] == "query-1"
+
     def test_bad_classification_still_records_user_scope(self):
         agent, mock_memory, mock_llm = _make_agent()
         mock_llm.chat.return_value = ("", "")
@@ -208,6 +217,43 @@ class TestHandleCritique:
         mock_memory.update_engram_score.side_effect = RuntimeError("db error")
         agent._handle_critique(_make_critique_envelope())
         assert agent._sm.state == MemoryAgentState.IDLE
+
+
+class TestOptionalIngestEnhancementFailures:
+    def test_summary_failure_falls_back_to_original_exchange(self):
+        agent, mock_memory, _ = _make_agent()
+        with patch.object(agent, "_classify", return_value={"intent": "fact", "entities": []}), \
+             patch.object(agent, "_summarize", side_effect=RuntimeError("summary unavailable")):
+            agent._handle_generation(_make_envelope("Q", "A"))
+
+        mock_memory.write_episodic.assert_called_once()
+        assert mock_memory.write_episodic.call_args.kwargs["summary"] is None
+
+    def test_duplicate_lookup_failure_does_not_block_ingest(self):
+        agent, mock_memory, _ = _make_agent()
+        mock_memory.search_episodic.side_effect = RuntimeError("temporary lookup failure")
+        with patch.object(agent, "_classify", return_value={}), \
+             patch.object(agent, "_summarize", return_value=None):
+            agent._handle_generation(_make_envelope("Q", "A"))
+
+        mock_memory.write_episodic.assert_called_once()
+        mock_memory.delete_episodic.assert_not_called()
+
+    def test_merge_failure_preserves_existing_engram(self):
+        agent, mock_memory, _ = _make_agent()
+        mock_memory.search_episodic.return_value = [{
+            "id": "existing-query",
+            "content": "older memory",
+            "similarity": 0.99,
+        }]
+        with patch.object(agent, "_classify", return_value={}), \
+             patch.object(agent, "_summarize", return_value=None), \
+             patch.object(agent, "_merge", side_effect=RuntimeError("merge unavailable")):
+            agent._handle_generation(_make_envelope("Q", "A", query_id="new-query"))
+
+        mock_memory.write_episodic.assert_called_once()
+        assert mock_memory.write_episodic.call_args.kwargs["summary"] is None
+        mock_memory.delete_episodic.assert_not_called()
 
 
 class TestSkipConditions:

@@ -2,8 +2,9 @@
 
 System-triggered: subscribes to response.generation (ingest) and
 critique.result (score annotation). Runs a small LLM call to classify
-intent and extract entities before each write. Classification failure
-never blocks the ingest — the engram is written without those fields.
+intent and extract entities before each write. Classification, summarization, and deduplication are optional enrichment
+steps: their failures never block the base Q+A write, and an existing engram
+is deleted only after a successful merge has been written.
 """
 
 from __future__ import annotations
@@ -182,7 +183,14 @@ class MemoryAgent(BaseAgent):
         thinking = msg.thinking or ""
 
         try:
-            classification = self._classify(query, answer)
+            try:
+                classification = self._classify(query, answer)
+            except Exception as exc:
+                logger.warning(
+                    "MemoryAgent: classification failed; ingesting without enrichment: %s",
+                    exc,
+                )
+                classification = {}
             if session_id:
                 classification["session_id"] = session_id
             classification["user_id"] = msg.user_id or "default"
@@ -190,12 +198,28 @@ class MemoryAgent(BaseAgent):
                 classification["query_id"] = query_id
             if thinking:
                 classification["thinking"] = thinking
-            summary = self._summarize(query, answer)
+
+            try:
+                summary = self._summarize(query, answer)
+            except Exception as exc:
+                logger.warning(
+                    "MemoryAgent: summarization failed; storing the original exchange: %s",
+                    exc,
+                )
+                summary = None
 
             filter_user = msg.user_id or "default"
-            near_dups = self._memory.search_episodic(
-                query, n=1, user_id=filter_user, sort_by_similarity=True,
-            )
+            try:
+                near_dups = self._memory.search_episodic(
+                    query, n=1, user_id=filter_user, sort_by_similarity=True,
+                )
+            except Exception as exc:
+                logger.warning(
+                    "MemoryAgent: duplicate lookup failed; preserving the new engram: %s",
+                    exc,
+                )
+                near_dups = []
+
             old_id: str | None = None
             if (
                 near_dups
@@ -203,14 +227,21 @@ class MemoryAgent(BaseAgent):
                 and near_dups[0]["id"] != query_id
             ):
                 dup = near_dups[0]
-                old_id = dup["id"]
-                merged = self._merge(dup["content"], query, answer)
+                try:
+                    merged = self._merge(dup["content"], query, answer)
+                except Exception as exc:
+                    logger.warning(
+                        "MemoryAgent: merge failed; preserving both engrams: %s",
+                        exc,
+                    )
+                    merged = None
                 if merged:
                     summary = merged
-                logger.info(
-                    "MemoryAgent: near-duplicate similarity=%.3f — merging with engram %s",
-                    dup["similarity"], old_id,
-                )
+                    old_id = dup["id"]
+                    logger.info(
+                        "MemoryAgent: near-duplicate similarity=%.3f — merging with engram %s",
+                        dup["similarity"], old_id,
+                    )
 
             self._memory.write_episodic(query, answer, metadata=classification, query_id=query_id or None, summary=summary)
             if old_id:
