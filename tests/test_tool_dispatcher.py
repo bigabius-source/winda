@@ -125,7 +125,15 @@ def test_execute_propagates_session_id_in_metadata(monkeypatch):
     dispatcher = ToolDispatcher.__new__(ToolDispatcher)
     dispatcher._tool_timeout = 30
     dispatcher._pub = publisher
-    dispatcher._result_sub = FakeSubscriber([_result("tool-call-id", "ok")])
+    dispatcher._result_sub = FakeSubscriber([])
+
+    def publish(message, **kwargs):
+        publisher.publish(message, **kwargs)
+        dispatcher._result_sub.messages.append(
+            _result(kwargs["correlation_id"], "ok")
+        )
+
+    dispatcher._pub.publish = publish
     dispatcher.execute(
         "web_search", {"query": "q"}, "parent-query",
         [{"function": {"name": "web_search"}}],
