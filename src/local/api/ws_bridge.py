@@ -183,3 +183,16 @@ def translate(envelope: MessageEnvelope) -> dict | None:
         return None
 
     return None
+
+
+def translate_for_session(envelope: MessageEnvelope, session_id: str) -> dict | None:
+    """Translate a notification only for the session it belongs to.
+
+    Notifications without a session_id are intentionally global (for example,
+    library-ingest progress). Session-scoped notifications are dropped when
+    their session does not match the WebSocket connection.
+    """
+    message = translate(envelope)
+    if message is not None and "session_id" in message and message["session_id"] != session_id:
+        return None
+    return message

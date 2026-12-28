@@ -33,7 +33,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from local.api.settings_api import list_sections, read_section, write_section
-from local.api.ws_bridge import CHAT_NOTIFICATIONS, translate
+from local.api.ws_bridge import CHAT_NOTIFICATIONS, translate, translate_for_session
 from local.protocol.envelope import MessageEnvelope
 from local.protocol.messages import CompactionRequest, ConfigReload, UserFeedback
 from local.session.local_session import LoCALSession
@@ -138,7 +138,7 @@ async def ws_chat(websocket: WebSocket, session_id: str) -> None:
     async def _notif_forwarder() -> None:
         while True:
             env = await notif_queue.get()
-            msg = translate(env)
+            msg = translate_for_session(env, session_id)
             if msg is not None:
                 try:
                     await websocket.send_json(msg)
