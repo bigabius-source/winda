@@ -205,6 +205,9 @@ async def ws_chat(websocket: WebSocket, session_id: str) -> None:
             attachments: list = data.get("attachments") or []
             user_id: str = data.get("user_id", "default")
             native: bool = bool(data.get("native", False))
+            query_id = data.get("query_id")
+            if not isinstance(query_id, str) or not query_id.strip():
+                query_id = None
 
             logger.debug("ws_chat: query received session_id=%s user_id=%s native=%s query=%r", session_id, user_id, native, query[:60])
             session = LoCALSession(publisher, session_id=session_id, user_id=user_id)
@@ -228,7 +231,7 @@ async def ws_chat(websocket: WebSocket, session_id: str) -> None:
                     ollama_timeout = _positive_float(generator_cfg.get("ollama_timeout", 120), 120.0)
                     session_timeout = max(180.0, max_tool_iterations * (tool_timeout + ollama_timeout) + 60.0)
                     for env in session.stream(
-                        query, attachments=attachments or None, native=native,
+                        query, query_id=query_id, attachments=attachments or None, native=native,
                         timeout=max(180.0, session_timeout), cancel_event=stream_cancel,
                     ):
                         if stream_cancel.is_set():

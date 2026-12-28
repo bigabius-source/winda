@@ -13,6 +13,7 @@ export interface ThinkingChunkEvent {
   type: "thinking_chunk";
   chunk: string;
   query_id: string;
+  session_id?: string;
 }
 
 export interface ToolStartEvent {
@@ -21,6 +22,7 @@ export interface ToolStartEvent {
   args: Record<string, unknown>;
   ts: string;
   query_id: string;
+  session_id?: string;
 }
 
 export interface RetrievalSource {
@@ -46,6 +48,7 @@ export interface ToolResultEvent {
   sources: RetrievalSource[];
   ts: string;
   query_id: string;
+  session_id?: string;
 }
 
 export interface ToolCall {
@@ -66,6 +69,7 @@ export interface ToolTransitionEvent {
   to: string;
   error: string;
   query_id: string;
+  session_id?: string;
 }
 
 export interface ResponseEvent {
@@ -90,6 +94,7 @@ export interface CritiqueEvent {
   rubric_name: string;
   rubric_text: string;
   query_id: string;
+  session_id?: string;
 }
 
 export interface LibraryIngestStartedEvent {
@@ -134,6 +139,7 @@ export interface AgentStateEvent {
   agent: string;   // e.g. "generator_agent", "memory_agent"
   state: string;   // GeneratorState / MemoryAgentState value
   query_id: string;
+  session_id?: string;
 }
 
 export type GatewayEvent =

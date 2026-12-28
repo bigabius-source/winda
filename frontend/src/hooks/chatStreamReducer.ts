@@ -28,6 +28,7 @@ export interface ChatStreamState {
   pendingSources: Record<string, RetrievalSource[]>;
   toast: string | null;
   generatorState: string;  // live GeneratorAgent state value
+  queryId: string | null;
 }
 
 export const initialChatStreamState: ChatStreamState = {
@@ -40,14 +41,19 @@ export const initialChatStreamState: ChatStreamState = {
   pendingSources: {},
   toast: null,
   generatorState: "idle",
+  queryId: null,
 };
 
 export type ChatStreamAction =
   | GatewayEvent
   | ToolTransitionEvent
   | { type: "load_history"; messages: ChatMessage[]; tokenCount?: number }
-  | { type: "query_sent"; message: ChatMessage }
+  | { type: "query_sent"; message: ChatMessage; query_id?: string }
   | { type: "clear_toast" };
+
+function isStaleQueryEvent(state: ChatStreamState, queryId: string): boolean {
+  return state.queryId !== null && queryId !== state.queryId;
+}
 
 export function chatStreamReducer(
   state: ChatStreamState,
@@ -60,35 +66,45 @@ export function chatStreamReducer(
         ...state,
         status: "streaming",
         messages: [...state.messages, action.message],
-        streaming: { query_id: "", thinking: "", active_tool: null },
+        streaming: {
+          query_id: action.query_id ?? action.message.query_id ?? "",
+          thinking: "",
+          active_tool: null,
+        },
         pendingToolCalls: [],
         pendingToolStart: null,
         pendingSources: {},
+        queryId: action.query_id ?? action.message.query_id ?? null,
       };
 
     // idle | streaming -> streaming
     case "thinking_chunk":
+      if (isStaleQueryEvent(state, action.query_id)) return state;
       return {
         ...state,
+        queryId: state.queryId ?? action.query_id,
         status: "streaming",
         streaming: state.streaming
-          ? { ...state.streaming, thinking: state.streaming.thinking + action.chunk }
+          ? { ...state.streaming, query_id: state.streaming.query_id || action.query_id, thinking: state.streaming.thinking + action.chunk }
           : { query_id: action.query_id, thinking: action.chunk, active_tool: null },
       };
 
     // idle | streaming -> streaming
     case "tool_start":
+      if (isStaleQueryEvent(state, action.query_id)) return state;
       return {
         ...state,
+        queryId: state.queryId ?? action.query_id,
         status: "streaming",
         pendingToolStart: { tool: action.tool, args: action.args, ts: action.ts },
         streaming: state.streaming
-          ? { ...state.streaming, active_tool: { tool: action.tool, args: action.args } }
+          ? { ...state.streaming, query_id: state.streaming.query_id || action.query_id, active_tool: { tool: action.tool, args: action.args } }
           : { query_id: action.query_id, thinking: "", active_tool: { tool: action.tool, args: action.args } },
       };
 
     // streaming -> streaming  (preserve status — streaming field stays non-null)
     case "tool_result": {
+      if (isStaleQueryEvent(state, action.query_id)) return state;
       const start = state.pendingToolStart;
       const newCall: ToolCall = {
         tool: action.tool,
@@ -117,6 +133,7 @@ export function chatStreamReducer(
 
     // streaming -> idle
     case "response": {
+      if (isStaleQueryEvent(state, action.query_id)) return state;
       const streamedSources = state.pendingSources[action.query_id] ?? [];
       const savedSources = action.tool_calls.flatMap((tc) => tc.sources ?? []);
       const sources = streamedSources.length > 0 ? streamedSources : savedSources;
@@ -179,6 +196,7 @@ export function chatStreamReducer(
     }
 
     case "tool_transition": {
+      if (isStaleQueryEvent(state, action.query_id)) return state;
       if (action.to !== "ERROR") return state;
       const start = state.pendingToolStart;
       const errorCall: ToolCall = {
@@ -198,6 +216,7 @@ export function chatStreamReducer(
     }
 
     case "search_intervention": {
+      if (isStaleQueryEvent(state, action.query_id)) return state;
       const waiting = [
         "captcha_required", "google_sign_in_required", "google_consent_required",
       ].includes(action.status);
@@ -224,6 +243,7 @@ export function chatStreamReducer(
     }
 
     case "agent_state": {
+      if (isStaleQueryEvent(state, action.query_id)) return state;
       // Track the generator state for the live status label.
       // Memory agent retrieving state maps to a user-visible label too.
       if (action.agent.includes("generator")) {

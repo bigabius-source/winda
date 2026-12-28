@@ -107,3 +107,25 @@ def test_global_library_notifications_remain_available_to_every_session():
     event = translate_for_session(envelope, "session-2")
     assert event["type"] == "library_ingest_started"
     assert event["filename"] == "notes.pdf"
+
+
+
+def test_query_scoped_stream_events_include_parent_query_and_session_ids():
+    from local.protocol.subjects import GENERATION_THINKING, TOOL_CALL_WEB_SEARCH, TOOL_RESULT_WEB_SEARCH
+
+    thinking = translate(_envelope(
+        GENERATION_THINKING,
+        {"chunk": "thinking", "session_id": "session-1"},
+    ))
+    tool_start = translate(_envelope(
+        TOOL_CALL_WEB_SEARCH,
+        {"args": {"query": "q"}},
+    ))
+    tool_result = translate(_envelope(
+        TOOL_RESULT_WEB_SEARCH,
+        {"result": "found", "sources": []},
+    ))
+
+    for event in (thinking, tool_start, tool_result):
+        assert event["query_id"] == "query-1"
+        assert event["session_id"] == "session-1"

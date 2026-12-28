@@ -108,3 +108,57 @@ describe("search and compaction notifications", () => {
     expect(next.toast).toContain("history changed");
   });
 });
+
+
+
+describe("stale query event isolation", () => {
+  it("ignores an earlier response after a newer query has started", () => {
+    let state = chatStreamReducer(initialChatStreamState, {
+      type: "query_sent",
+      query_id: "query-new",
+      message: { id: "user-new", query_id: "query-new", role: "user", content: "new question" },
+    });
+    state = chatStreamReducer(state, {
+      type: "thinking_chunk",
+      query_id: "query-new",
+      chunk: "working",
+    });
+    const activeState = state;
+
+    state = chatStreamReducer(state, {
+      type: "response",
+      query_id: "query-old",
+      answer: "late old answer",
+      thinking: "",
+      tool_calls: [],
+      session_id: "session-1",
+      prompt_tokens: 20,
+    });
+
+    expect(state).toBe(activeState);
+    expect(state.status).toBe("streaming");
+    expect(state.streaming?.query_id).toBe("query-new");
+    expect(state.messages.some((message) => message.content === "late old answer")).toBe(false);
+  });
+
+  it("ignores tool events from a previous query while the current query is streaming", () => {
+    let state = chatStreamReducer(initialChatStreamState, {
+      type: "query_sent",
+      query_id: "query-new",
+      message: { id: "user-new", role: "user", content: "new question" },
+    });
+    const activeState = state;
+
+    state = chatStreamReducer(state, {
+      type: "tool_result",
+      query_id: "query-old",
+      tool: "web_search",
+      result: "stale result",
+      sources: [],
+      ts: "2026-12-28T00:00:00Z",
+    });
+
+    expect(state).toBe(activeState);
+    expect(state.pendingToolCalls).toHaveLength(0);
+  });
+});

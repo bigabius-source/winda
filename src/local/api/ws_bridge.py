@@ -41,13 +41,15 @@ def translate(envelope: MessageEnvelope) -> dict | None:
     """
     subject = envelope.subject
     payload = envelope.payload
-    query_id = envelope.correlation_id
+    query_id = envelope.metadata.get("query_id") or payload.get("query_id") or envelope.correlation_id
+    session_id = payload.get("session_id") or envelope.metadata.get("session_id", "")
 
     if subject == GENERATION_THINKING:
         return {
             "type": "thinking_chunk",
             "chunk": payload.get("chunk", ""),
             "query_id": query_id,
+            "session_id": session_id,
         }
 
     if subject == GENERATION_TOKEN:
@@ -55,6 +57,7 @@ def translate(envelope: MessageEnvelope) -> dict | None:
             "type": "token",
             "chunk": payload.get("chunk", ""),
             "query_id": query_id,
+            "session_id": session_id,
         }
 
     if subject.startswith(_TOOL_CALL_PREFIX):
@@ -66,6 +69,7 @@ def translate(envelope: MessageEnvelope) -> dict | None:
             "args": payload.get("args", {}),
             "ts": envelope.timestamp_utc,
             "query_id": event_query_id,
+            "session_id": session_id,
         }
 
     if subject.startswith(_TOOL_RESULT_PREFIX):
@@ -78,6 +82,7 @@ def translate(envelope: MessageEnvelope) -> dict | None:
             "sources": payload.get("sources", []),
             "ts": envelope.timestamp_utc,
             "query_id": event_query_id,
+            "session_id": session_id,
         }
 
     if subject == TOOL_ACTIVITY_WEB_SEARCH:
@@ -131,6 +136,7 @@ def translate(envelope: MessageEnvelope) -> dict | None:
             "rubric_name": payload.get("rubric_name", ""),
             "rubric_text": payload.get("rubric_text", ""),
             "query_id": payload.get("query_id") or query_id,
+            "session_id": session_id,
         }
 
     if subject == LIBRARY_INGEST_STARTED:
@@ -149,6 +155,7 @@ def translate(envelope: MessageEnvelope) -> dict | None:
             "to": payload.get("to", ""),
             "error": payload.get("error", ""),
             "query_id": envelope.metadata.get("query_id") or query_id,
+            "session_id": session_id,
         }
 
     if subject == LIBRARY_INGEST_COMPLETE:
@@ -179,6 +186,7 @@ def translate(envelope: MessageEnvelope) -> dict | None:
                 "agent": agent,
                 "state": to_state,
                 "query_id": query_id,
+                "session_id": session_id,
             }
         return None
 
