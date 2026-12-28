@@ -10,6 +10,7 @@ Tool calls are dispatched synchronously via ToolDispatcher, which owns the bus I
 from __future__ import annotations
 
 import logging
+import math
 import socket
 import uuid
 from itertools import chain
@@ -34,6 +35,14 @@ from local.tools.tool_dispatcher import ToolDispatcher
 from local.transport.bus_config import make_participant_bus
 
 logger = logging.getLogger(__name__)
+
+
+def _positive_float(value, default: float) -> float:
+    try:
+        parsed = float(value)
+        return parsed if parsed > 0 and math.isfinite(parsed) else default
+    except (TypeError, ValueError):
+        return default
 
 
 class GeneratorAgent(BaseAgent):
@@ -79,8 +88,8 @@ class GeneratorAgent(BaseAgent):
         self._native_tool_names: set = set(cfg.get("native_tools") or ["web_search", "web_fetch"])
         self._post_tool_prefill: str = cfg.get("post_tool_think_prefill", "")
         self._max_tool_iters: int = cfg["max_tool_iterations"]
-        self._tool_timeout: float = float(cfg.get("tool_timeout", 40))
-        self._ollama_timeout: float = float(cfg.get("ollama_timeout", 120))
+        self._tool_timeout: float = _positive_float(cfg.get("tool_timeout", 40), 40.0)
+        self._ollama_timeout: float = _positive_float(cfg.get("ollama_timeout", 120), 120.0)
         self._think: bool = bool(cfg.get("think", True))
         self._ollama_client = None
         self._tool_schemas: list = cfg.get("tools") or []
@@ -530,8 +539,8 @@ class GeneratorAgent(BaseAgent):
             ):
                 timeout = max(
                     timeout,
-                    float(search_cfg.get("timeout", 30))
-                    + float(search_cfg.get("manual_captcha_timeout", 300))
+                    _positive_float(search_cfg.get("timeout", 30), 30.0)
+                    + _positive_float(search_cfg.get("manual_captcha_timeout", 300), 300.0)
                     + 30.0,
                 )
         return timeout
@@ -560,7 +569,7 @@ class GeneratorAgent(BaseAgent):
         self._options["top_p"] = cfg.get("top_p", self._options.get("top_p", 0.95))
         self._options["top_k"] = cfg.get("top_k", self._options.get("top_k", 64))
         self._max_tool_iters = int(cfg.get("max_tool_iterations", self._max_tool_iters))
-        self._tool_timeout = float(cfg.get("tool_timeout", self._tool_timeout))
+        self._tool_timeout = _positive_float(cfg.get("tool_timeout", self._tool_timeout), self._tool_timeout)
         if hasattr(self._tool_dispatcher, "_tool_timeout"):
             self._tool_dispatcher._tool_timeout = self._tool_timeout
         self._native_system_prompt = cfg.get("native_system_prompt", self._native_system_prompt) or ""
@@ -568,7 +577,7 @@ class GeneratorAgent(BaseAgent):
         self._post_tool_prefill = cfg.get("post_tool_think_prefill", self._post_tool_prefill)
         self._tool_schemas = cfg.get("tools") or self._tool_schemas
         self._think = bool(cfg.get("think", self._think))
-        new_ollama_timeout = float(cfg.get("ollama_timeout", self._ollama_timeout))
+        new_ollama_timeout = _positive_float(cfg.get("ollama_timeout", self._ollama_timeout), self._ollama_timeout)
         if new_ollama_timeout != self._ollama_timeout:
             self._ollama_timeout = new_ollama_timeout
             self._ollama_client = None
