@@ -156,3 +156,13 @@ def test_packaged_persona_defaults_match_repository_config():
     )
 
     assert packaged_defaults == repo_config
+
+
+def test_packaged_remember_this_defaults_match_repository_config():
+    root = Path(__file__).resolve().parents[1]
+    repo_config = yaml.safe_load((root / "config" / "remember_this.yaml").read_text(encoding="utf-8"))
+    packaged_defaults = yaml.safe_load(
+        (root / "src" / "local" / "defaults" / "remember_this.yaml").read_text(encoding="utf-8")
+    )
+
+    assert packaged_defaults == repo_config
