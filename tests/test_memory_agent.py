@@ -35,6 +35,7 @@ class TestBackgroundDispatch:
         agent, memory, llm = _make_agent()
         llm.chat.return_value = ('{"intent": "fact", "entities": []}', "")
         agent._dispatch(_make_envelope("Q", "A"))
+        assert agent._background_queue.maxsize == 128
         assert agent._background_queue.qsize() == 1
         llm.chat.assert_not_called()
         queued = agent._background_queue.get_nowait()

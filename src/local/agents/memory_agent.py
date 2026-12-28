@@ -81,7 +81,10 @@ class MemoryAgent(BaseAgent):
         self._llm = llm or OllamaBackend(model=model, agent_name=self.id)
         self._pub, self._sub = make_participant_bus([QUERY_RECEIVED, RESPONSE_GENERATION, CRITIQUE])
         self._sm = MemoryAgentStateMachine()
-        self._background_queue: queue.Queue[MessageEnvelope] = queue.Queue()
+        # Bound memory use when background LLM enrichment falls behind. A normal
+        # put() deliberately applies backpressure instead of silently dropping
+        # generated answers or critique events.
+        self._background_queue: queue.Queue[MessageEnvelope] = queue.Queue(maxsize=128)
 
     def run(self) -> None:
         """Keep query retrieval responsive while background memory work runs."""
