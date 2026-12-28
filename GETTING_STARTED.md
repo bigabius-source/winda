@@ -13,6 +13,11 @@ local2 setup                 # pulls required models, writes initial config
 local2                       # opens the web UI at http://localhost:8000
 ```
 
+By default, the web UI and local message bus listen only on this computer.
+Only if you intentionally need access from another device on your LAN, start
+LoCAL2 with `local2 --expose-lan`. This exposes the unauthenticated UI and
+message bus to the network; use it only on a trusted network.
+
 ---
 
 ## Windows Installation Guide
