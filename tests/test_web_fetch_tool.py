@@ -142,6 +142,16 @@ class TestFetch:
 # ---------------------------------------------------------------------------
 
 class TestHandleRequest:
+    def test_settings_are_refreshed_before_request(self):
+        tool = _make_tool(max_chars=200)
+        updated = {"max_chars": 50, "timeout": 9}
+        with patch("local.tools.web_fetch_tool.get_config", return_value=updated), \
+             patch.object(tool, "_fetch", return_value="fresh page"):
+            tool._handle_request(_make_request_envelope("https://example.com"))
+
+        assert tool._max_chars == 50
+        assert tool._timeout == 9
+
     def test_result_published_to_correct_subject(self):
         tool = _make_tool()
         html = "<html><body><p>Test content</p></body></html>"
