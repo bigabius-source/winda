@@ -12,6 +12,7 @@ Usage::
 """
 from __future__ import annotations
 
+import logging
 import threading
 import time
 import uuid
@@ -22,6 +23,8 @@ from local.protocol.subjects import CRITIQUE, QUERY_RECEIVED, RESPONSE_GENERATIO
 from local.protocol.subject_groups import SESSION_OBSERVE
 from local.transport.bus_config import PROXY_BACKEND_ADDR
 from local.transport.zmq_pubsub import ZmqPublisher, ZmqSubscriber
+
+logger = logging.getLogger(__name__)
 
 # Compatibility name for the canonical active-turn subscription group.
 OBSERVE = SESSION_OBSERVE
@@ -88,9 +91,10 @@ class LoCALSession:
             correlation_id=query_id,
             metadata={"session_id": self.session_id, "user_id": self.user_id},
         )
-        sub = ZmqSubscriber(PROXY_BACKEND_ADDR, subscriptions=OBSERVE, bind=False)
+        sub = None
         response_received = False
         try:
+            sub = ZmqSubscriber(PROXY_BACKEND_ADDR, subscriptions=OBSERVE, bind=False)
             # PUB/SUB subscriptions propagate asynchronously through the XPUB/XSUB
             # proxy. Echo a probe (subscribed last) before publishing the query so
             # all response subscriptions are active before the first result arrives.
@@ -198,5 +202,30 @@ class LoCALSession:
                     correlation_id=query_id,
                     metadata={"session_id": self.session_id, "user_id": self.user_id},
                 )
+        except Exception:
+            logger.exception("LoCALSession: transport failed for query %s", query_id)
+            if not response_received and (cancel_event is None or not cancel_event.is_set()):
+                yield MessageEnvelope.create(
+                    message_type="response",
+                    subject=RESPONSE_GENERATION,
+                    sender_id="local-session",
+                    payload={
+                        "answer": (
+                            "[error: Could not communicate with local agents over ZeroMQ. "
+                            "Check that the local services and proxy are running, then retry.]"
+                        ),
+                        "thinking": "",
+                        "tool_calls": [],
+                        "session_id": self.session_id,
+                        "query_id": query_id,
+                        "error": True,
+                    },
+                    correlation_id=query_id,
+                    metadata={"session_id": self.session_id, "user_id": self.user_id},
+                )
         finally:
-            sub.close()
+            if sub is not None:
+                try:
+                    sub.close()
+                except Exception:
+                    logger.warning("LoCALSession: failed to close event subscriber", exc_info=True)

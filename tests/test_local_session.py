@@ -100,6 +100,44 @@ def test_stream_yields_tool_event_with_parent_query_id(monkeypatch):
     ]
 
 
+def test_stream_emits_error_response_when_subscriber_setup_fails(monkeypatch):
+    def fail_subscriber(*_args, **_kwargs):
+        raise OSError("ZeroMQ proxy unavailable")
+
+    monkeypatch.setattr(local_session, "ZmqSubscriber", fail_subscriber)
+    session = local_session.LoCALSession(FakePublisher(), session_id="session-1")
+
+    events = list(session.stream("question", query_id="query-setup-error"))
+
+    assert len(events) == 1
+    assert events[0].subject == RESPONSE_GENERATION
+    assert events[0].payload["error"] is True
+    assert events[0].payload["query_id"] == "query-setup-error"
+    assert "ZeroMQ" in events[0].payload["answer"]
+
+
+def test_stream_emits_error_response_when_query_publish_fails(monkeypatch):
+    class FailingPublisher(FakePublisher):
+        def publish(self, envelope):
+            if envelope.subject == QUERY_RECEIVED:
+                raise OSError("publisher socket closed")
+            super().publish(envelope)
+
+    publisher = FailingPublisher()
+    FakeSubscriber.publisher = publisher
+    monkeypatch.setattr(local_session, "ZmqSubscriber", FakeSubscriber)
+    session = local_session.LoCALSession(publisher, session_id="session-1")
+
+    events = list(session.stream("question", query_id="query-publish-error"))
+
+    assert len(events) == 1
+    assert events[0].subject == RESPONSE_GENERATION
+    assert events[0].payload["error"] is True
+    assert events[0].payload["query_id"] == "query-publish-error"
+    assert "ZeroMQ" in events[0].payload["answer"]
+    assert [message.subject for message in publisher.messages] == [TRANSPORT_PROBE]
+
+
 def test_stream_emits_explicit_timeout_response(monkeypatch):
     publisher = _install_fake_bus(monkeypatch)
     session = local_session.LoCALSession(publisher, session_id="session-1")
