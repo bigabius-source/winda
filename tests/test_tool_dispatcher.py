@@ -140,7 +140,7 @@ def test_execute_propagates_session_id_in_metadata(monkeypatch):
         [{"function": {"name": "web_search"}}],
         session_id="session-1",
     )
-    assert publisher.messages[0][1]["metadata"] == {
+    assert publisher.calls[0][1]["metadata"] == {
         "query_id": "parent-query", "session_id": "session-1",
     }
 
