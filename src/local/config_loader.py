@@ -82,7 +82,11 @@ class ConfigManager:
             except FileNotFoundError:
                 continue
             except (OSError, yaml.YAMLError) as exc:
-                logger.warning("Ignoring unreadable config %s; falling back to lower-priority settings: %s", path, exc)
+                logger.warning(
+                    "Ignoring unreadable config %s; falling back to lower-priority settings: %s",
+                    path,
+                    exc,
+                )
                 continue
             if layer is None:
                 layer = {}
