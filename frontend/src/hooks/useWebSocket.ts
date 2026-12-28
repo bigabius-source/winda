@@ -30,6 +30,7 @@ export function useWebSocket(url: string): UseWebSocketResult {
   // sendJson uses this as the single source of truth — avoids races between
   // wsRef and openUrlRef getting out of sync during URL transitions.
   const openSocketRef  = useRef<WebSocket | null>(null);
+  const socketRef       = useRef<WebSocket | null>(null);
   const pendingRef     = useRef<unknown[]>([]);
   const reconnectTimerRef    = useRef<ReturnType<typeof setTimeout> | null>(null);
   const reconnectAttemptsRef = useRef(0);
@@ -43,6 +44,7 @@ export function useWebSocket(url: string): UseWebSocketResult {
     function connect() {
       setReadyState("connecting");
       const ws = new WebSocket(url);
+      socketRef.current = ws;
 
       ws.onopen = () => {
         reconnectAttemptsRef.current = 0;
@@ -55,6 +57,8 @@ export function useWebSocket(url: string): UseWebSocketResult {
       };
 
       ws.onclose = () => {
+        if (socketRef.current !== ws) return;
+        socketRef.current = null;
         openSocketRef.current = null;
         setReadyState("closed");
         if (intentionallyClosed) return;
@@ -85,8 +89,13 @@ export function useWebSocket(url: string): UseWebSocketResult {
 
     return () => {
       intentionallyClosed = true;
+      const socket = socketRef.current;
+      socketRef.current = null;
       openSocketRef.current = null;
       pendingRef.current = [];
+      if (socket && socket.readyState < WebSocket.CLOSING) {
+        socket.close(1000, "Chat session changed or component unmounted");
+      }
       if (reconnectTimerRef.current !== null) {
         clearTimeout(reconnectTimerRef.current);
         reconnectTimerRef.current = null;
