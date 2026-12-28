@@ -405,6 +405,25 @@ class TestConfigReload:
         assert agent._options["temperature"] == original_temperature
         assert agent._options["top_p"] == 0.8
 
+    def test_reload_updates_tool_limits_and_native_prompts(self):
+        agent = _make_agent(model="existing-model")
+        cfg = {
+            "tool_timeout": 5,
+            "max_tool_iterations": 2,
+            "native_system_prompt": "Native prompt",
+            "post_tool_think_prefill": "think",
+            "native_tools": ["web_fetch"],
+        }
+        with patch("local.agents.generator_agent.get_config", return_value=cfg):
+            agent._handle_config_reload()
+
+        assert agent._tool_timeout == 5
+        assert agent._tool_dispatcher._tool_timeout == 5
+        assert agent._max_tool_iters == 2
+        assert agent._native_system_prompt == "Native prompt"
+        assert agent._post_tool_prefill == "think"
+        assert agent._native_tool_names == {"web_fetch"}
+
 
 class TestDispatchResilience:
     def test_unexpected_dispatch_error_does_not_escape_receive_loop(self):
