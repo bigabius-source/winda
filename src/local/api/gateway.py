@@ -37,6 +37,7 @@ from local.protocol.subjects import LIBRARY_INGEST_COMPLETE, LIBRARY_INGEST_STAR
 from local.protocol.envelope import MessageEnvelope
 from local.protocol.messages import CompactionRequest, ConfigReload, UserFeedback
 from local.session.local_session import LoCALSession
+from local.config_loader import get_config
 from local.services.conversation_service import ConversationService
 from local.transport.bus_config import PROXY_BACKEND_ADDR, PROXY_FRONTEND_ADDR
 from local.transport.zmq_pubsub import ZmqPublisher, ZmqSubscriber
@@ -155,7 +156,21 @@ async def ws_chat(websocket: WebSocket, session_id: str) -> None:
 
             def _stream() -> None:
                 try:
-                    for env in session.stream(query, attachments=attachments or None, native=native):
+                    generator_cfg = get_config("generator") or {}
+                    tool_timeout = float(generator_cfg.get("tool_timeout", 40))
+                    search_cfg = get_config("web_search") or {}
+                    if search_cfg.get("provider", "noapi_google") in ("noapi_google", "google", "google_browser"):
+                        tool_timeout = max(
+                            tool_timeout,
+                            float(search_cfg.get("timeout", 30))
+                            + float(search_cfg.get("manual_captcha_timeout", 300))
+                            + 30.0,
+                        )
+                    session_timeout = tool_timeout + float(generator_cfg.get("ollama_timeout", 120)) + 60.0
+                    for env in session.stream(
+                        query, attachments=attachments or None, native=native,
+                        timeout=max(180.0, session_timeout),
+                    ):
                         asyncio.run_coroutine_threadsafe(queue.put(env), loop)
                 finally:
                     asyncio.run_coroutine_threadsafe(queue.put(None), loop)
