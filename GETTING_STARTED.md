@@ -233,7 +233,7 @@ local2 --web-only --ipaddress 192.168.1.10
 
 ## Web search
 
-Google Search is the default provider and runs through an installed visible Chrome, Edge, or Chromium browser over loopback CDP. By default, Google handles the first search per user request; additional searches use the configured SearXNG instance, and SearXNG is also tried automatically if Google fails. Manual CAPTCHA/sign-in/consent is handled before fallback. No external search API or API key is required. `local2 setup` does not download a browser.
+Google Search is the default provider and runs through an installed visible Chrome, Edge, or Chromium browser over loopback CDP. By default, Google handles the first search per user request; additional searches use the configured SearXNG instance, and SearXNG is also tried automatically if Google fails. Start SearXNG with `local2 searxng up` before relying on those additional searches or fallback. Manual CAPTCHA/sign-in/consent is handled before fallback. No external search API or API key is required. `local2 setup` does not download a browser.
 
 To switch providers, edit `~/.local2/config/web_search.yaml`: use `provider: noapi_google` for Google, `provider: searxng` for an existing SearXNG instance, or `provider: mock` for tests.
 
