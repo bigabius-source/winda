@@ -128,7 +128,7 @@ class BrowserBridge:
             """async (prompt) => {
               const root = document.querySelector('main') || document.body;
               const marker = /(?:Ответ в режиме ИИ, исходный запрос|AI Mode response|AI Overview)/i;
-              const busyText = /(?:обрабатывает ваш запрос|(?:изображение|картинк[ау])\s+(?:генерируется|создаётся)|generating|thinking\.{0,3})/i;
+              const busyText = /(?:обрабатывает ваш запрос|(?:изображение|картинк[ау])\\s+(?:генерируется|создаётся)|generating|thinking\.{0,3})/i;
               const nodes = [...root.querySelectorAll('*')].filter((el) => {
                 const text = (el.innerText || '').trim();
                 return text && marker.test(text) && text.length < 30000;
@@ -205,7 +205,8 @@ class BrowserBridge:
                 if (/^(?:Ответ в режиме ИИ, исходный запрос|AI Mode response|AI Overview|Перейти к предыдущему запросу|Ответ от режима ИИ готов\\.?|Справка по использованию специальных возможностей)$/i.test(line)) continue;
                 if (/^(?:Экспортировать в Таблицы|Экспорт в Google Таблицы…?|Таблица создана\\.?|Открыть Таблицы|Показать все|Свернуть|Общее|0 файлов)$/i.test(line)) continue;
                 if (/^(?:Скопировано|Не удалось скопировать|Не удалось перенести таблицу|Повторите попытку позже|Копировать|Поделиться|Хороший ответ|Плохой ответ|Об этом ответе|Спасибо, что сообщили нам)/i.test(line)) continue;
-                if (/^(?:Google Погода|Google Weather)$/i.test(line)) continue;\n                if (/^В этом ответе используются данные, предоставленные сервисом/i.test(line)) continue;
+                if (/^(?:Google Погода|Google Weather)$/i.test(line)) continue;
+                if (/^В этом ответе используются данные, предоставленные сервисом/i.test(line)) continue;
                 if (cleaned[cleaned.length - 1] !== line) cleaned.push(line);
               }
               const answerText = cleaned.join('\\n');
