@@ -1,4 +1,5 @@
 """Tests for the lightweight Windows LAN bridge."""
+import inspect
 import json
 
 import pytest
@@ -65,7 +66,9 @@ def test_chat_page_renders_links_and_images_as_separate_media():
     assert 'd.images?.length' in remote_app._PAGE
 
 
-def test_response_extractor_targets_ai_mode_and_filters_google_chrome():
-    source = remote_app.BrowserBridge._extract_response.__doc__
-    assert "Google page chrome" in source
-    assert "Ответ в режиме ИИ" in remote_app._PAGE or "Ответ в режиме ИИ" in remote_app.BrowserBridge._extract_response.__doc__
+def test_response_extractor_collects_answer_links_and_images():
+    source = inspect.getsource(remote_app.BrowserBridge._extract_response)
+    assert "Ответ в режиме ИИ" in source
+    assert "querySelectorAll('a[href]')" in source
+    assert "querySelectorAll('img, [role=\"img\"]')" in source
+    assert "Перейти к основному контенту" in source
