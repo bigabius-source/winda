@@ -72,3 +72,5 @@ def test_response_extractor_collects_answer_links_and_images():
     assert "querySelectorAll('a[href]')" in source
     assert "querySelectorAll('img, [role=\"img\"]')" in source
     assert "Перейти к основному контенту" in source
+    assert r".split('\\n')" in source
+    assert r"cleaned.join('\\n')" in source
