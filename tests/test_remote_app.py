@@ -192,7 +192,7 @@ def test_generated_image_is_returned_from_download_button(monkeypatch):
     monkeypatch.setattr(
         remote_app.BrowserBridge,
         "_download_generated_image",
-        staticmethod(lambda _page, _timeout: {
+        staticmethod(lambda _page, _timeout, _prompt: {
             "src": "data:image/png;base64,aGVsbG8=",
             "alt": "Изображение, сгенерированное ИИ",
             "width": 0,
