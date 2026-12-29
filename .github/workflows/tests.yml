@@ -67,3 +67,16 @@ jobs:
           & "dist/app/WindaApp/WindaApp.exe" --help
           if ($LASTEXITCODE -ne 0) { throw "Frozen Winda runtime smoke test failed" }
           Write-Host "Windows application and updater executables built successfully."
+
+      - name: Build installer smoke test
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item "dist/launcher/Winda.exe" "dist/Winda.exe"
+          Copy-Item "dist/app/WindaApp" "dist/WindaApp" -Recurse
+          @{ version = "0.3.8" } | ConvertTo-Json | Set-Content -Encoding utf8 "dist/active.json"
+          $env:LOCAL2_BUILD_VERSION = "0.3.8"
+          & "$env:ProgramFiles(x86)\Inno Setup 6\ISCC.exe" "installer\Winda.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed" }
+          if (!(Test-Path "dist/installer/Winda-Setup.exe")) { throw "Winda installer was not produced" }
