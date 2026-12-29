@@ -44,9 +44,13 @@ Chrome/Edge, or the AI models.
 
 Settings, conversation history, ChromaDB memory, the Google browser profile, and
 other mutable data remain in `%USERPROFILE%\.local2`. Application updates do not
-overwrite this directory. Uninstalling Winda does not require deleting this
-directory; remove it manually only if you intentionally want to erase local
-Winda data.
+overwrite this directory, and an existing Python installation's data is reused.
+If you previously installed the Python version, launch the new application from
+the **Winda** desktop shortcut; the old `local2` command still starts the
+separate Python installation.
+
+Uninstalling Winda does not require deleting the data directory; remove it
+manually only if you intentionally want to erase local Winda data.
 
 ## Optional SearXNG fallback
 
