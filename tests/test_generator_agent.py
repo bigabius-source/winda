@@ -807,14 +807,16 @@ def test_generate_disables_ollama_thinking_when_setting_is_false():
     agent = _make_agent()
     agent._think = False
     response = _make_ollama_response("Direct answer")
-    with patch.object(agent._ollama_client, "chat", return_value=response):
+    ollama_client = MagicMock()
+    ollama_client.chat.return_value = response
+    with patch.object(agent, "_get_ollama_client", return_value=ollama_client):
         answer, thinking, _, _ = agent._generate(
             [{"role": "user", "content": "hello"}], "think-disabled"
         )
 
     assert answer == "Direct answer"
     assert thinking == ""
-    assert agent._ollama_client.chat.call_args.kwargs["think"] is False
+    assert ollama_client.chat.call_args.kwargs["think"] is False
 
 
 def test_config_reload_applies_disabled_thinking_setting():
