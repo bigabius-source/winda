@@ -1,5 +1,5 @@
 #define AppName "Winda"
-#define DistDir AddBackslash(SourcePath) + "..\\dist"
+#define DistDir AddBackslash(SourcePath) + "..\dist"
 #define AppVersion GetEnv("LOCAL2_BUILD_VERSION")
 #if AppVersion == ""
   #define AppVersion "0.3.8"
@@ -16,7 +16,7 @@ DisableProgramGroupPage=yes
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
-OutputDir=dist\installer
+OutputDir={#DistDir}\installer
 OutputBaseFilename=Winda-Setup
 Compression=lzma2
 SolidCompression=yes
@@ -29,9 +29,9 @@ RestartApplications=no
 Type: filesandordirs; Name: "{app}\versions\{#AppVersion}"
 
 [Files]
-Source: "dist\Winda.exe"; DestDir: "{app}"; Flags: ignoreversion
-Source: "dist\active.json"; DestDir: "{app}"; Flags: ignoreversion
-Source: "dist\WindaApp\*"; DestDir: "{app}\versions\{#AppVersion}"; Flags: ignoreversion recursesubdirs createallsubdirs
+Source: "{#DistDir}\Winda.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#DistDir}\active.json"; DestDir: "{app}"; Flags: ignoreversion
+Source: "{#DistDir}\WindaApp\*"; DestDir: "{app}\versions\{#AppVersion}"; Flags: ignoreversion recursesubdirs createallsubdirs
 
 [Icons]
 Name: "{autodesktop}\Winda"; Filename: "{app}\Winda.exe"
