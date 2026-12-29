@@ -89,3 +89,37 @@ def test_generated_image_requests_are_detected():
     assert not detect("Какие сайты показывают картинки погоды?")
     assert not detect("Расскажи, как создают изображения")
 
+
+def test_image_only_generation_waits_even_without_text(monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(remote_app.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(remote_app.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+
+    class FakePage:
+        url = "https://www.google.com/ai"
+
+        def bring_to_front(self):
+            pass
+
+    class FakePrompt:
+        def fill(self, _prompt):
+            pass
+
+        def press(self, _key):
+            pass
+
+    bridge = remote_app.BrowserBridge.__new__(remote_app.BrowserBridge)
+    monkeypatch.setattr(bridge, "_get_page", lambda: FakePage())
+    monkeypatch.setattr(remote_app.BrowserBridge, "_prompt_box", staticmethod(lambda _page: FakePrompt()))
+    monkeypatch.setattr(
+        remote_app.BrowserBridge,
+        "_extract_response",
+        staticmethod(lambda *_args: {
+            "answer": "", "links": [], "images": [], "busy": False, "mediaPending": False
+        }),
+    )
+
+    with pytest.raises(RuntimeError, match="не вернул ответ"):
+        bridge._send_prompt_worker("Нарисуй верблюда")
+    assert 78 <= clock[0] < 90
+
