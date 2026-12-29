@@ -107,7 +107,7 @@ def test_response_extractor_collects_answer_links_and_images():
     assert 'time.monotonic() + (15 if image_prompt else 180)' in worker_source
     assert 'self._download_generated_image(page, remaining_ms, prompt)' in worker_source
     assert 'page.expect_download(timeout=max(1, timeout_ms))' in downloader_source
-    assert 'text.includes(prompt)' in downloader_source
+    assert 'text.lastIndexOf(prompt)' in downloader_source
     assert 'Вот сгенерированное изображение' in downloader_source
     assert 'button.click(timeout=max(1, timeout_ms))' in downloader_source
     assert 'download.path()' in downloader_source
