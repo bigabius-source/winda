@@ -86,7 +86,7 @@ class BrowserBridge:
             with sync_playwright() as playwright:
                 try:
                     browser = playwright.chromium.connect_over_cdp(
-                        self.cdp_url, timeout=15000, no_defaults=True, is_local=True
+                        self.cdp_url, timeout=120000, no_defaults=True, is_local=True
                     )
                 except Exception as exc:
                     raise RuntimeError(
@@ -191,8 +191,11 @@ async def chat(
     x_winda_pin: str | None = Header(default=None),
 ) -> dict[str, Any]:
     _authorize(x_winda_pin)
+    prompt = payload.prompt.strip()
+    if not prompt:
+        raise HTTPException(status_code=422, detail="Введите текст запроса.")
     try:
-        return await run_in_threadpool(bridge.send_prompt, payload.prompt.strip())
+        return await run_in_threadpool(bridge.send_prompt, prompt)
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
