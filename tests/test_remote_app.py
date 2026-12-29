@@ -81,7 +81,9 @@ def test_response_extractor_collects_answer_links_and_images():
     assert 'common.contains(download)' in source
     assert 'new URL(src).origin !== location.origin' in source
     assert 'const markerLineIndex = lines.findIndex' in source
-    assert 'const responseLines = markerLineIndex >= 0 ? lines.slice(markerLineIndex + 1) : []' in source\n    assert 'Начало|Конец' in source
+    assert 'const responseLines = markerLineIndex >= 0 ? lines.slice(markerLineIndex + 1) : []' in source
+    assert 'Начало|Конец' in source
+    assert 'lines.splice(i - 1, end - i + 3, merged)' in source
     assert '!/(^|\\\\.)google\\\\./i.test(new URL(x.url).hostname)' in source
     assert 'Экспортировать в Таблицы' in source
     assert 'const hasUsableSource' in source
