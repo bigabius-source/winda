@@ -7,7 +7,7 @@ GitHub Releases and installs verified application updates automatically.
 Python, Node.js, Git, and a source checkout are not required.
 
 Settings, conversation history, and local memory remain in
-`%USERPROFILE%\\.local2` and are not overwritten by application updates.
+`%USERPROFILE%\.local2` and are not overwritten by application updates.
 Ollama and the AI models remain separate prerequisites.
 
 [Windows installation and update guide](GETTING_STARTED.md)
