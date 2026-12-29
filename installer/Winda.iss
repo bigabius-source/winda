@@ -1,4 +1,5 @@
 #define AppName "Winda"
+#define DistDir AddBackslash(SourcePath) + "..\\dist"
 #define AppVersion GetEnv("LOCAL2_BUILD_VERSION")
 #if AppVersion == ""
   #define AppVersion "0.3.8"
