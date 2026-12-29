@@ -9,7 +9,10 @@ import mimetypes
 import os
 import re
 import secrets
+import shutil
 import socket
+import tempfile
+import threading
 import time
 from pathlib import Path
 from contextlib import asynccontextmanager
@@ -327,41 +330,95 @@ class BrowserBridge:
     def _download_generated_image(
         page, timeout_ms: int, prompt: str
     ) -> dict[str, Any] | None:
-        """Click the download control belonging to this prompt and return its file."""
+        """Download the image through Chrome's CDP download events."""
         button = page.locator(
             'button[aria-label="Скачать это изображение, сгенерированное ИИ"]'
         ).last
+        cdp = None
+        download_dir = None
+        state: dict[str, Any] = {}
+        started = threading.Event()
+        completed = threading.Event()
         try:
             belongs_to_prompt = page.evaluate(
                 """({prompt}) => {
                   const buttons = [...document.querySelectorAll(
                     'button[aria-label="Скачать это изображение, сгенерированное ИИ"]'
                   )];
-                  const button = buttons.at(-1);
-                  if (!button) return false;
-                  let scope = button;
-                  for (let depth = 0; scope && depth < 12; depth++, scope = scope.parentElement) {
-                    const text = scope.innerText || '';
-                    const promptIndex = text.lastIndexOf(prompt);
-                    const imageIndex = text.lastIndexOf('Вот сгенерированное изображение');
-                    if (promptIndex >= 0 && imageIndex > promptIndex) return true;
-                  }
-                  return false;
+                  if (!buttons.length) return false;
+                  // The prompt and its generated answer are not guaranteed to share a
+                  // nearby ancestor. Compare their order in the complete rendered page.
+                  const text = document.body?.innerText || '';
+                  const promptIndex = text.lastIndexOf(prompt);
+                  const imageIndex = text.lastIndexOf('Вот сгенерированное изображение');
+                  return promptIndex >= 0 && imageIndex > promptIndex;
                 }""",
                 {"prompt": prompt},
             )
             if not belongs_to_prompt or not button.is_visible() or not button.is_enabled():
                 return None
-            with page.expect_download(timeout=max(1, timeout_ms)) as download_info:
-                button.click(timeout=max(1, timeout_ms))
-            download = download_info.value
-            path = download.path()
-            if not path:
-                raise RuntimeError("Chrome не предоставил скачанный файл изображения.")
-            image_bytes = Path(path).read_bytes()
+
+            browser = page.context.browser
+            if browser is None:
+                raise RuntimeError("Не удалось получить подключённый Chrome для скачивания.")
+            page_cdp = page.context.new_cdp_session(page)
+            try:
+                frame_id = page_cdp.send("Page.getFrameTree")["frameTree"]["frame"]["id"]
+            finally:
+                page_cdp.detach()
+
+            download_dir = Path(tempfile.mkdtemp(prefix="winda-image-", dir=DATA_DIR))
+            cdp = browser.new_browser_cdp_session()
+
+            def on_download_will_begin(event: dict[str, Any]) -> None:
+                if event.get("frameId") == frame_id:
+                    state.update(event)
+                    started.set()
+
+            def on_download_progress(event: dict[str, Any]) -> None:
+                if event.get("guid") == state.get("guid"):
+                    state.update(event)
+                    if event.get("state") in {"completed", "canceled"}:
+                        completed.set()
+
+            cdp.on("Browser.downloadWillBegin", on_download_will_begin)
+            cdp.on("Browser.downloadProgress", on_download_progress)
+            # connect_over_cdp(no_defaults=True) intentionally skips Playwright's
+            # default Browser.setDownloadBehavior call. Explicitly enable download
+            # events and route this short-lived download into a private temp folder.
+            cdp.send(
+                "Browser.setDownloadBehavior",
+                {
+                    "behavior": "allowAndName",
+                    "downloadPath": str(download_dir),
+                    "eventsEnabled": True,
+                },
+            )
+
+            deadline = time.monotonic() + max(1, timeout_ms) / 1000
+            button.click(timeout=max(1, int((deadline - time.monotonic()) * 1000)))
+            remaining = max(0.0, deadline - time.monotonic())
+            if not started.wait(remaining):
+                return None
+            remaining = max(0.0, deadline - time.monotonic())
+            if not completed.wait(remaining):
+                return None
+            if state.get("state") != "completed":
+                raise RuntimeError("Chrome отменил скачивание изображения.")
+
+            guid = state.get("guid")
+            if not guid:
+                raise RuntimeError("Chrome не сообщил идентификатор скачанного файла.")
+            path = Path(state.get("filePath") or (download_dir / guid))
+            if not path.is_file():
+                path = download_dir / guid
+            if not path.is_file():
+                raise RuntimeError("Chrome сообщил о завершении, но файл изображения не найден.")
+            image_bytes = path.read_bytes()
             if not image_bytes:
                 raise RuntimeError("Google скачал пустой файл изображения.")
-            filename = download.suggested_filename or "generated-image.png"
+
+            filename = state.get("suggestedFilename") or path.name
             mime_type = mimetypes.guess_type(filename)[0] or "image/png"
             encoded = base64.b64encode(image_bytes).decode("ascii")
             return {
@@ -372,13 +429,32 @@ class BrowserBridge:
                 "filename": filename,
             }
         except Exception as exc:
-            # A missing download event is a normal timeout condition; other failures
-            # are surfaced to the caller instead of silently losing the original file.
             from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
             if isinstance(exc, PlaywrightTimeoutError):
                 return None
             raise RuntimeError(f"Не удалось скачать сгенерированное изображение: {exc}") from exc
+        finally:
+            if cdp is not None:
+                if state.get("guid") and state.get("state") != "completed":
+                    try:
+                        cdp.send("Browser.cancelDownload", {"guid": state["guid"]})
+                    except Exception:
+                        pass
+                try:
+                    # Restore Chrome's normal user-configured download behavior.
+                    cdp.send(
+                        "Browser.setDownloadBehavior",
+                        {"behavior": "default", "eventsEnabled": False},
+                    )
+                except Exception:
+                    pass
+                try:
+                    cdp.detach()
+                except Exception:
+                    pass
+            if download_dir is not None:
+                shutil.rmtree(download_dir, ignore_errors=True)
 
     def _send_prompt_worker(self, prompt: str) -> dict[str, Any]:
         page = self._get_page()

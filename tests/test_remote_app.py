@@ -106,12 +106,113 @@ def test_response_extractor_collects_answer_links_and_images():
     downloader_source = inspect.getsource(remote_app.BrowserBridge._download_generated_image)
     assert 'time.monotonic() + (15 if image_prompt else 180)' in worker_source
     assert 'self._download_generated_image(page, remaining_ms, prompt)' in worker_source
-    assert 'page.expect_download(timeout=max(1, timeout_ms))' in downloader_source
+    assert 'browser.new_browser_cdp_session()' in downloader_source
+    assert 'Browser.setDownloadBehavior' in downloader_source
+    assert 'Browser.downloadWillBegin' in downloader_source
+    assert 'Browser.downloadProgress' in downloader_source
+    assert '"behavior": "allowAndName"' in downloader_source
+    assert '"behavior": "default"' in downloader_source
     assert 'text.lastIndexOf(prompt)' in downloader_source
     assert 'Вот сгенерированное изображение' in downloader_source
-    assert 'button.click(timeout=max(1, timeout_ms))' in downloader_source
-    assert 'download.path()' in downloader_source
+    assert 'button.click(timeout=max(1, int((deadline - time.monotonic()) * 1000)))' in downloader_source
+    assert 'download_dir / guid' in downloader_source
 
+
+
+def test_generated_image_download_uses_cdp_events_and_restores_chrome_behavior(tmp_path, monkeypatch):
+    monkeypatch.setattr(remote_app, "DATA_DIR", tmp_path)
+    image_bytes = b"\x89PNG\r\n\x1a\nimage-data"
+
+    class FakeCDP:
+        def __init__(self):
+            self.handlers = {}
+            self.commands = []
+            self.download_dir = None
+            self.detached = False
+
+        def on(self, name, callback):
+            self.handlers[name] = callback
+
+        def send(self, name, params):
+            self.commands.append((name, params))
+            if name == "Browser.setDownloadBehavior" and params["behavior"] == "allowAndName":
+                self.download_dir = Path(params["downloadPath"])
+
+        def emit(self, name, payload):
+            self.handlers[name](payload)
+
+        def detach(self):
+            self.detached = True
+
+    cdp = FakeCDP()
+
+    class FakePageCDP:
+        def send(self, name):
+            assert name == "Page.getFrameTree"
+            return {"frameTree": {"frame": {"id": "main-frame"}}}
+
+        def detach(self):
+            pass
+
+    class FakeBrowser:
+        def new_browser_cdp_session(self):
+            return cdp
+
+    class FakeContext:
+        browser = FakeBrowser()
+
+        def new_cdp_session(self, _page):
+            return FakePageCDP()
+
+    class FakeButton:
+        def is_visible(self):
+            return True
+
+        def is_enabled(self):
+            return True
+
+        def click(self, timeout):
+            assert timeout > 0
+            guid = "download-guid"
+            path = cdp.download_dir / guid
+            path.write_bytes(image_bytes)
+            cdp.emit("Browser.downloadWillBegin", {
+                "frameId": "main-frame",
+                "guid": guid,
+                "suggestedFilename": "generated.png",
+                "url": "https://www.google.com/generated-image",
+            })
+            cdp.emit("Browser.downloadProgress", {
+                "guid": guid,
+                "state": "completed",
+                "filePath": str(path),
+                "receivedBytes": len(image_bytes),
+                "totalBytes": len(image_bytes),
+            })
+
+    class FakeLocator:
+        last = FakeButton()
+
+    class FakePage:
+        context = FakeContext()
+
+        def locator(self, _selector):
+            return FakeLocator()
+
+        def evaluate(self, _script, _args):
+            return True
+
+    result = remote_app.BrowserBridge._download_generated_image(FakePage(), 1000, "Нарисуй башмак")
+
+    assert result["src"] == "data:image/png;base64," + __import__("base64").b64encode(image_bytes).decode("ascii")
+    assert result["filename"] == "generated.png"
+    assert cdp.commands[0][0] == "Browser.setDownloadBehavior"
+    assert cdp.commands[0][1]["behavior"] == "allowAndName"
+    assert cdp.commands[-1] == (
+        "Browser.setDownloadBehavior",
+        {"behavior": "default", "eventsEnabled": False},
+    )
+    assert cdp.detached
 
 def test_generated_image_requests_are_detected():
     detect = remote_app.BrowserBridge._expects_generated_image
