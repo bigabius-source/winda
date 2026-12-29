@@ -21,9 +21,10 @@ def test_version_key_ignores_v_prefix():
     assert _version_key("1.12.3") > _version_key("1.9.9")
 
 
-def test_version_key_rejects_non_version():
-    with pytest.raises(ValueError):
-        _version_key("latest")
+def test_version_key_rejects_non_version_and_path_traversal():
+    for invalid in ("latest", "../../outside", "v1.2.3-rc1"):
+        with pytest.raises(ValueError):
+            _version_key(invalid)
 
 
 def test_active_version_is_written_atomically(tmp_path):
