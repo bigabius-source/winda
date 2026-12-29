@@ -24,6 +24,9 @@ UninstallDisplayIcon={app}\Winda.exe
 CloseApplications=yes
 RestartApplications=no
 
+[InstallDelete]
+Type: filesandordirs; Name: "{app}\versions\{#AppVersion}"
+
 [Files]
 Source: "dist\Winda.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "dist\active.json"; DestDir: "{app}"; Flags: ignoreversion
@@ -32,6 +35,9 @@ Source: "dist\WindaApp\*"; DestDir: "{app}\versions\{#AppVersion}"; Flags: ignor
 [Icons]
 Name: "{autodesktop}\Winda"; Filename: "{app}\Winda.exe"
 Name: "{autoprograms}\Winda"; Filename: "{app}\Winda.exe"
+
+[UninstallDelete]
+Type: filesandordirs; Name: "{app}\versions"
 
 [Run]
 Filename: "{app}\Winda.exe"; Description: "Launch Winda"; Flags: postinstall nowait skipifsilent
