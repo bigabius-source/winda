@@ -12,7 +12,10 @@ import httpx
 SYSTEM_PROMPT = """Ты — локальный управляющий и редактор ответов Winda.
 Каждое сообщение пользователя сначала обрабатывай сам. Для простых задач отвечай
 самостоятельно. Если вопрос требует актуальных сведений, проверки фактов или
-внешнего поиска, вызови инструмент google_ai_search.
+внешнего поиска, вызови инструмент google_ai_search. Если пользователь просит
+создать, нарисовать, сгенерировать или изменить изображение, обязательно вызови
+google_ai_search с исходным запросом для генерации в Google AI Mode; не заменяй
+генерацию одним текстовым описанием.
 
 После получения результата Google обязательно подготовь собственный окончательный
 ответ: убери повторы, служебные надписи, навигационный и рекламный мусор, лишние
@@ -34,7 +37,8 @@ GOOGLE_TOOL = {
         "name": "google_ai_search",
         "description": (
             "Выполнить запрос в Google AI Mode через уже открытый Chrome Winda. "
-            "Используй для актуальных сведений, внешнего поиска и проверки фактов."
+            "Используй для актуальных сведений, внешнего поиска, проверки фактов и "
+            "генерации изображений через Google AI Mode по просьбе пользователя."
         ),
         "parameters": {
             "type": "object",
@@ -70,6 +74,13 @@ class OllamaBridge:
         self.model = model or os.environ.get("WINDA_OLLAMA_MODEL", "gemma4:e2b")
         self.system_prompt = system_prompt or SYSTEM_PROMPT
         self.max_tool_calls = max(1, max_tool_calls)
+        try:
+            self.num_ctx = max(
+                4096,
+                min(int(os.environ.get("WINDA_OLLAMA_NUM_CTX", "16384")), 128000),
+            )
+        except ValueError:
+            self.num_ctx = 16384
         self._client = client or httpx.Client(
             timeout=httpx.Timeout(240.0, connect=3.0),
             headers={"Content-Type": "application/json"},
@@ -83,6 +94,7 @@ class OllamaBridge:
             "stream": False,
             "think": False,
             "keep_alive": "10m",
+            "options": {"num_ctx": self.num_ctx},
         }
         if tools_enabled:
             body["tools"] = [GOOGLE_TOOL]
