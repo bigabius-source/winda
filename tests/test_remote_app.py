@@ -407,3 +407,20 @@ def test_text_reply_is_not_blocked_by_pending_media(monkeypatch):
     assert "Сочи" in result["answer"]
     assert clock[0] < 10
 
+
+
+def test_chat_request_accepts_bounded_conversation_history():
+    request = remote_app.ChatRequest(prompt="Продолжи", history=[
+        {"role": "user", "content": "Первый вопрос"},
+        {"role": "assistant", "content": "Первый ответ"},
+    ])
+    assert request.history[0]["role"] == "user"
+    assert request.history[1]["content"] == "Первый ответ"
+
+
+def test_chat_request_rejects_more_than_eight_history_messages():
+    with pytest.raises(Exception):
+        remote_app.ChatRequest(
+            prompt="Продолжи",
+            history=[{"role": "user", "content": str(index)} for index in range(9)],
+        )
