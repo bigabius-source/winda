@@ -606,8 +606,13 @@ async def _search_google_async(query: str, max_results: int, timeout: float,
         try:
             _raise_if_cancelled(cancel_event)
             context = browser.contexts[0] if browser.contexts else await browser.new_context()
-            page = await context.new_page()
+            # Reuse the visible tab opened with the Winda-owned browser. Creating a
+            # second tab and closing it after the search leaves the user looking at
+            # the original about:blank tab, even when navigation succeeded.
+            pages = getattr(context, "pages", None) or []
+            page = pages[0] if pages else await context.new_page()
             try:
+                await _bring_browser_to_front(page, browser)
                 current_intervention = None
                 _raise_if_cancelled(cancel_event)
                 try:
@@ -746,7 +751,9 @@ async def _search_google_async(query: str, max_results: int, timeout: float,
                     lines.append("")
                 return "\n".join(lines)
             finally:
-                await page.close()
+                # Keep the search tab visible so the user can inspect results or
+                # complete any follow-up interaction in the dedicated browser.
+                logger.debug("Leaving the Winda Google search tab open.")
         finally:
             # Disconnect the CDP client only; do not close the user's browser process.
             await browser.close()
