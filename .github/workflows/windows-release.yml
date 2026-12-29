@@ -4,7 +4,6 @@ on:
   push:
     tags:
       - "v*"
-  workflow_dispatch:
 
 permissions:
   contents: write
@@ -21,8 +20,8 @@ jobs:
         id: version
         shell: pwsh
         run: |
-          if ("\${{ github.ref_type }}" -eq "tag") {
-            $tag = "\${{ github.ref_name }}"
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $tag = "${{ github.ref_name }}"
           } else {
             $tag = "v" + (Select-String -Path pyproject.toml -Pattern '^\s*version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
           }
@@ -68,9 +67,10 @@ jobs:
         run: |
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item "dist/launcher/Winda.exe" "dist/Winda.exe"
-          $version = "\${{ steps.version.outputs.version }}"
+          $version = "${{ steps.version.outputs.version }}"
           @{ version = $version } | ConvertTo-Json | Set-Content -Encoding utf8 "dist/active.json"
-          Compress-Archive -Path "dist/app/WindaApp/*" -DestinationPath "dist/Winda-win-x64.zip" -CompressionLevel Optimal
+          Copy-Item "dist/app/WindaApp" "dist/WindaApp" -Recurse
+          Compress-Archive -Path "dist/WindaApp/*" -DestinationPath "dist/Winda-win-x64.zip" -CompressionLevel Optimal
           $hash = (Get-FileHash "dist/Winda-win-x64.zip" -Algorithm SHA256).Hash.ToLower()
           "$hash  Winda-win-x64.zip" | Set-Content -Encoding ascii "dist/Winda-win-x64.zip.sha256"
 
@@ -93,7 +93,7 @@ jobs:
       - name: Publish GitHub release
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: \${{ steps.version.outputs.tag }}
+          tag_name: ${{ steps.version.outputs.tag }}
           generate_release_notes: true
           fail_on_unmatched_files: true
           files: |
