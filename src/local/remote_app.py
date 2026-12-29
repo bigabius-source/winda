@@ -10,6 +10,7 @@ import socket
 import threading
 import time
 from pathlib import Path
+from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException
@@ -49,16 +50,22 @@ class ChatRequest(BaseModel):
 
 
 class BrowserBridge:
-    """Serialize Google AI Mode requests through an existing CDP-enabled Chrome."""
+    """Keep one Chrome connection alive and serialize all chat turns on one worker."""
 
     def __init__(self, cdp_url: str = DEFAULT_CDP_URL) -> None:
+        from concurrent.futures import ThreadPoolExecutor
+
         self.cdp_url = cdp_url
         self._lock = threading.Lock()
+        self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="winda-browser")
+        self._playwright = None
+        self._browser = None
+        self._page = None
 
     @staticmethod
     def _prompt_box(page):
         candidates = (
-            'textarea',
+            "textarea",
             '[contenteditable="true"][role="textbox"]',
             '[contenteditable="true"]',
             'input[type="text"]',
@@ -77,89 +84,133 @@ class BrowserBridge:
             "Google AI Mode открылась и аккаунт имеет к ней доступ."
         )
 
-    def send_prompt(self, prompt: str) -> dict[str, Any]:
-        if not self._lock.acquire(timeout=5):
-            raise RuntimeError("Предыдущий запрос ещё выполняется. Попробуйте позже.")
-        try:
-            from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
+    def _get_page(self):
+        from playwright.sync_api import sync_playwright
 
-            with sync_playwright() as playwright:
-                try:
-                    browser = playwright.chromium.connect_over_cdp(
-                        self.cdp_url, timeout=120000, no_defaults=True, is_local=True
-                    )
-                except Exception as exc:
-                    raise RuntimeError(
-                        "Chrome не подключён. Включите Remote debugging в "
-                        "chrome://inspect/#remote-debugging и подтвердите запрос Allow "
-                        "в Chrome. Winda не запускает второй браузер."
-                    ) from exc
-                if not browser.contexts:
-                    raise RuntimeError("CDP подключён, но Chrome не предоставил профиль.")
-                context = browser.contexts[0]
-                page = next(
-                    (p for p in context.pages if "google." in p.url and "/ai" in p.url),
+        if self._playwright is None:
+            self._playwright = sync_playwright().start()
+        if self._browser is None or not self._browser.is_connected():
+            try:
+                self._browser = self._playwright.chromium.connect_over_cdp(
+                    self.cdp_url, timeout=120000, no_defaults=True, is_local=True
+                )
+            except Exception as exc:
+                self._browser = None
+                raise RuntimeError(
+                    "Chrome не подключён. Включите Remote debugging в "
+                    "chrome://inspect/#remote-debugging и подтвердите запрос Allow "
+                    "в Chrome. Winda не запускает второй браузер."
+                ) from exc
+            self._page = None
+
+        if not self._browser.contexts:
+            raise RuntimeError("Chrome подключён, но доступный профиль не найден.")
+        context = self._browser.contexts[0]
+        if self._page is None or self._page.is_closed():
+            self._page = next(
+                (p for p in context.pages if "google." in p.url and "/ai" in p.url),
+                None,
+            )
+            if self._page is None:
+                self._page = next(
+                    (p for p in context.pages if p.url.startswith("https://www.google.")),
                     None,
                 )
-                if page is None:
-                    page = next((p for p in context.pages if p.url.startswith("https://www.google.")), None)
-                if page is None:
-                    page = context.new_page()
-                if "/ai" not in page.url:
-                    page.goto(AI_MODE_URL, wait_until="domcontentloaded", timeout=30000)
-                page.bring_to_front()
-                box = self._prompt_box(page)
-                try:
-                    before = page.locator("main").inner_text(timeout=5000)
-                except Exception:
-                    before = page.locator("body").inner_text(timeout=5000)
-                box.fill(prompt)
-                box.press("Enter")
-                deadline = time.monotonic() + 150
-                last_text = ""
-                stable_since = None
-                answer = ""
-                while time.monotonic() < deadline:
-                    time.sleep(1)
-                    try:
-                        main = page.locator("main")
-                        current = main.inner_text(timeout=2500) if main.count() else page.locator("body").inner_text(timeout=2500)
-                    except PlaywrightTimeoutError:
-                        continue
-                    if current and current != before and len(current) > len(prompt) + 30:
-                        if current == last_text:
-                            stable_since = stable_since or time.monotonic()
-                            if time.monotonic() - stable_since >= 3:
-                                answer = current
-                                break
-                        else:
-                            last_text = current
-                            stable_since = None
-                if not answer:
-                    answer = last_text
-                if not answer:
-                    raise RuntimeError(
-                        "Google AI Mode не вернул текст за отведённое время. "
-                        "Проверьте вкладку Chrome: возможно, требуется CAPTCHA, вход "
-                        "в аккаунт или подтверждение доступа."
-                    )
-                images = []
-                for image in page.locator("main img").all():
-                    try:
-                        src = image.get_attribute("src") or ""
-                        if src.startswith(("https://", "http://")):
-                            images.append({"src": src, "alt": image.get_attribute("alt") or ""})
-                    except Exception:
-                        continue
-                return {"answer": answer, "images": images[:20], "url": page.url}
+            if self._page is None:
+                self._page = context.new_page()
+        if "/ai" not in self._page.url:
+            self._page.goto(AI_MODE_URL, wait_until="domcontentloaded", timeout=30000)
+        return self._page
+
+    def _send_prompt_worker(self, prompt: str) -> dict[str, Any]:
+        from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+
+        page = self._get_page()
+        page.bring_to_front()
+        box = self._prompt_box(page)
+        try:
+            before = page.locator("main").inner_text(timeout=5000)
+        except Exception:
+            before = page.locator("body").inner_text(timeout=5000)
+        box.fill(prompt)
+        box.press("Enter")
+        deadline = time.monotonic() + 150
+        last_text = ""
+        stable_since = None
+        answer = ""
+        while time.monotonic() < deadline:
+            time.sleep(1)
+            try:
+                main = page.locator("main")
+                current = (
+                    main.inner_text(timeout=2500)
+                    if main.count()
+                    else page.locator("body").inner_text(timeout=2500)
+                )
+            except PlaywrightTimeoutError:
+                continue
+            if current and current != before and len(current) > len(prompt) + 30:
+                if current == last_text:
+                    stable_since = stable_since or time.monotonic()
+                    if time.monotonic() - stable_since >= 3:
+                        answer = current
+                        break
+                else:
+                    last_text = current
+                    stable_since = None
+        if not answer:
+            answer = last_text
+        if not answer:
+            raise RuntimeError(
+                "Google AI Mode не вернул текст за отведённое время. "
+                "Проверьте вкладку Chrome: возможно, требуется CAPTCHA, вход "
+                "в аккаунт или подтверждение доступа."
+            )
+        images = []
+        for image in page.locator("main img").all():
+            try:
+                src = image.get_attribute("src") or ""
+                if src.startswith(("https://", "http://")):
+                    images.append({"src": src, "alt": image.get_attribute("alt") or ""})
+            except Exception:
+                continue
+        return {"answer": answer, "images": images[:20], "url": page.url}
+
+    def send_prompt(self, prompt: str) -> dict[str, Any]:
+        if not self._lock.acquire(blocking=False):
+            raise RuntimeError("Предыдущий запрос ещё выполняется. Попробуйте позже.")
+        try:
+            return self._executor.submit(self._send_prompt_worker, prompt).result(timeout=300)
+        except TimeoutError as exc:
+            raise RuntimeError("Истекло время ожидания ответа Google AI Mode.") from exc
         finally:
             self._lock.release()
+
+    def close(self) -> None:
+        def stop_worker() -> None:
+            if self._playwright is not None:
+                self._playwright.stop()
+                self._playwright = None
+                self._browser = None
+                self._page = None
+
+        try:
+            self._executor.submit(stop_worker).result(timeout=8)
+        except Exception:
+            pass
+        self._executor.shutdown(wait=False, cancel_futures=True)
 
 
 PIN = _load_or_create_pin()
 CDP_URL = os.environ.get("WINDA_CDP_URL", DEFAULT_CDP_URL)
 bridge = BrowserBridge(CDP_URL)
-app = FastAPI(title="Winda LAN Bridge", docs_url=None, redoc_url=None)
+@asynccontextmanager
+async def _lifespan(_app):
+    yield
+    await run_in_threadpool(bridge.close)
+
+
+app = FastAPI(title="Winda LAN Bridge", docs_url=None, redoc_url=None, lifespan=_lifespan)
 
 
 def _authorize(pin: str | None) -> None:
