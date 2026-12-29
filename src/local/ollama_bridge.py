@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from typing import Any
 
 import httpx
@@ -157,6 +158,16 @@ class OllamaBridge:
             raise RuntimeError(f"Ошибка соединения с Ollama: {exc}") from exc
         except ValueError as exc:
             raise RuntimeError("Ollama вернула некорректный JSON.") from exc
+
+    @staticmethod
+    def _expects_generated_image(prompt: str) -> bool:
+        return bool(
+            re.search(
+                r"\b(?:draw|paint)\b|\b(?:generate|create|make)\b.{0,40}\b(?:image|picture|illustration)\b|нарисуй|изобрази|сгенерируй|создай.{0,32}(?:картин|изображен|рисунок)|сделай.{0,24}(?:картин|изображен|рисунок)",
+                prompt,
+                re.IGNORECASE,
+            )
+        )
 
     @staticmethod
     def _merge_unique(target: list[dict[str, Any]], items: Any, key: str) -> None:
