@@ -65,3 +65,21 @@ def test_settings_api_rejects_invalid_timeout_and_provider():
         settings_api.write_section("web_search", {"timeout": 0})
     with pytest.raises(ValueError, match="provider"):
         settings_api.write_section("web_search", {"provider": "unknown"})
+
+
+
+def test_generator_think_setting_is_persisted(tmp_path, monkeypatch):
+    monkeypatch.setenv("LOCAL2_DATA_DIR", str(tmp_path / "user-data"))
+    monkeypatch.setattr("local.config_loader._repo_root", lambda: tmp_path / "no-repo")
+    ConfigManager.invalidate()
+
+    settings_api.write_section("generator", {"think": False})
+
+    assert settings_api.read_section("generator")["think"] is False
+
+
+def test_generator_think_setting_rejects_non_boolean_values():
+    import pytest
+
+    with pytest.raises(ValueError, match="think must be a boolean"):
+        settings_api.write_section("generator", {"think": "false"})

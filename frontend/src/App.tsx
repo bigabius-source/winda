@@ -34,8 +34,10 @@ export default function App() {
   const { messages, streaming, isStreaming, sendQuery, loadHistory, tokenCount, toast, clearToast, generatorState } =
     useChatStream(activeSessionId, fetchSessions);
 
-  const { models, selectedModel, temperature, numCtx, handleModelChange, setSelectedModel } =
-    useGeneratorSettings();
+  const {
+    models, selectedModel, temperature, numCtx, thinkEnabled,
+    handleThinkChange, handleModelChange, setSelectedModel,
+  } = useGeneratorSettings();
 
   // Update header model display from the most recent response's actual model.
   useEffect(() => {
@@ -149,6 +151,16 @@ export default function App() {
                 )}
               </span>
             )}
+            <button
+              type="button"
+              onClick={() => void handleThinkChange(!thinkEnabled)}
+              disabled={isStreaming || thinkEnabled === null}
+              aria-pressed={thinkEnabled === true}
+              title="Enable or disable Ollama reasoning for subsequent responses"
+              className="text-xs text-gray-500 hover:text-gray-300 disabled:opacity-40 transition-colors whitespace-nowrap"
+            >
+              Размышления: {thinkEnabled === null ? "…" : thinkEnabled ? "ВКЛ" : "ВЫКЛ"}
+            </button>
             <TokenGauge tokenCount={tokenCount} sessionId={activeSessionId} />
           </div>
         </header>

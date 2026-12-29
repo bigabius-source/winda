@@ -107,6 +107,9 @@ def validate_section(name: str, data: dict[str, Any]) -> None:
             or not 0 <= float(value) <= 2
         ):
             raise ValueError("temperature must be a finite number between 0 and 2.")
+    if "think" in data and not isinstance(data["think"], bool):
+        raise ValueError("think must be a boolean.")
+
     if name == "web_search":
         provider = data.get("provider")
         if "provider" in data and (

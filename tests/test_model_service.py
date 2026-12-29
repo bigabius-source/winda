@@ -202,3 +202,27 @@ def test_recompaction_carries_forward_the_previous_system_summary(monkeypatch):
     compacted = service._conv.replace_messages_if_revision.call_args.args[1]
     assert compacted[0] == {"role": "system", "content": "[SUMMARY] Updated summary"}
     assert compacted[1:] == history[3:]
+
+
+
+def test_compaction_disables_thinking_when_generator_setting_is_false(monkeypatch):
+    service = _service()
+    configs = {
+        "generator": {
+            "models": {"default": "gemma4:e4b"},
+            "think": False,
+        },
+        "compaction": {
+            "tail_turns": 1,
+            "system_prompt": "Summarize.",
+            "summary_prefix": "[SUMMARY]",
+        },
+    }
+    monkeypatch.setattr("local.services.model_service.get_config", lambda name: configs[name])
+    client = MagicMock()
+    client.chat.return_value = SimpleNamespace(message=SimpleNamespace(content="Short summary"))
+    monkeypatch.setattr("ollama.Client", MagicMock(return_value=client))
+
+    service._compact(_envelope())
+
+    assert client.chat.call_args.kwargs["think"] is False

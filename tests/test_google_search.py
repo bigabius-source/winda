@@ -260,52 +260,33 @@ def test_google_redirect_resolves_relative_location_to_external_url():
     assert result == "https://example.com/relative"
 
 
-def test_opaque_google_redirect_is_captured_without_loading_destination():
-    class FakeRoute:
-        def __init__(self):
-            self.request = SimpleNamespace(url="https://example.com/final")
-            self.aborted = False
-
-        async def abort(self):
-            self.aborted = True
-
-        async def continue_(self):
-            raise AssertionError("external redirect should be aborted")
-
-    class FakePage:
-        def __init__(self):
-            self.handler = None
-            self.route_obj = FakeRoute()
-
-        async def route(self, pattern, handler):
-            self.handler = handler
-
-        async def goto(self, *args, **kwargs):
-            await self.handler(self.route_obj)
-            raise RuntimeError("navigation aborted")
-
-        async def unroute(self, *args, **kwargs):
-            return None
-
-        async def close(self):
-            return None
-
+def test_opaque_google_redirect_is_resolved_without_opening_a_tab():
     class FakeRequest:
-        async def get(self, *args, **kwargs):
-            return SimpleNamespace(headers={})
+        def __init__(self):
+            self.calls = []
+
+        async def get(self, url, **kwargs):
+            self.calls.append((url, kwargs))
+            if kwargs["max_redirects"] == 0:
+                return SimpleNamespace(headers={})
+            return SimpleNamespace(headers={}, url="https://example.com/final")
+
+    request = FakeRequest()
 
     class FakeContext:
-        request = FakeRequest()
-        async def new_page(self):
-            return page
+        def __init__(self):
+            self.request = request
 
-    page = FakePage()
+        async def new_page(self):
+            raise AssertionError("redirect resolution must not create a browser tab")
+
     result = asyncio.run(_resolve_google_redirect(
         "https://www.google.com/goto?url=opaque-token",
         FakeContext(),
     ))
     assert result == "https://example.com/final"
-    assert page.route_obj.aborted is True
+    assert [call[1]["max_redirects"] for call in request.calls] == [0, 10]
+    assert all(call[1]["timeout"] == 5000 for call in request.calls)
 
 
 def test_browser_endpoint_stops_owned_process_when_cdp_startup_times_out(tmp_path, monkeypatch):

@@ -5,6 +5,7 @@ export interface GeneratorSettings {
   models?: { default: string; vision?: string; quality?: string };
   temperature: number | null;
   num_ctx: number | null;
+  think?: boolean;
 }
 
 export interface RawSessionMessage {
@@ -43,11 +44,12 @@ export async function getGeneratorSettings(): Promise<GeneratorSettings> {
 
 export async function updateGeneratorSettings(patch: Partial<GeneratorSettings>): Promise<void> {
   const current = await getGeneratorSettings();
-  await fetch("/api/settings/generator", {
+  const r = await fetch("/api/settings/generator", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ...current, ...patch }),
   });
+  if (!r.ok) throw new Error(`Could not update generator settings (${r.status}).`);
 }
 
 export async function postFeedback(

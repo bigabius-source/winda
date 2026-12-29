@@ -470,43 +470,8 @@ def _require_resolved_google_redirects(results: list[dict]) -> None:
         )
 
 
-async def _capture_redirect_with_browser(context, url: str) -> str:
-    """Capture the first external redirect URL and abort before loading its page."""
-    if context is None or not hasattr(context, "new_page"):
-        return url
-    page = await context.new_page()
-    captured = []
-
-    async def intercept(route):
-        request_url = route.request.url
-        parsed = urlparse(request_url)
-        host = (parsed.hostname or "").lower()
-        is_google = host == "google.com" or host.endswith(".google.com")
-        if parsed.scheme in ("http", "https") and host and not is_google:
-            if not captured:
-                captured.append(request_url)
-            await route.abort()
-        else:
-            await route.continue_()
-
-    try:
-        await page.route("**/*", intercept)
-        try:
-            await page.goto(url, wait_until="commit", timeout=5000)
-        except Exception:
-            # The expected external request is deliberately aborted.
-            pass
-    finally:
-        try:
-            await page.unroute("**/*", intercept)
-        except Exception:
-            pass
-        await page.close()
-    return captured[0] if captured else url
-
-
 async def _resolve_google_redirect(url: str, browser_context=None) -> str:
-    """Resolve Google's redirect wrapper without loading the external destination."""
+    """Resolve Google's redirect wrapper without opening extra browser tabs."""
     parsed = urlparse(url)
     if parsed.scheme not in ("http", "https") or parsed.hostname not in (
         "google.com", "www.google.com"
@@ -538,9 +503,21 @@ async def _resolve_google_redirect(url: str, browser_context=None) -> str:
             external = urlparse(value)
             if external.scheme in ("http", "https") and external.netloc:
                 return value
-        # Some Google /goto URLs use opaque redirect tokens. Resolve them in
-        # Chromium, aborting the first external request before the target loads.
-        return await _capture_redirect_with_browser(browser_context, url)
+        # Some Google /goto URLs use opaque redirect tokens. Follow the redirect
+        # chain through the browser context's request client instead of opening a
+        # new Chromium page for each result. This keeps CAPTCHA in the one visible
+        # search tab and reuses the browser's cookies without spawning tabs.
+        if request_context is not None and hasattr(request_context, "get"):
+            response = await request_context.get(url, max_redirects=10, timeout=5000)
+            final_url = str(getattr(response, "url", "") or "")
+            final = urlparse(final_url)
+            if (
+                final.scheme in ("http", "https")
+                and final.netloc
+                and final.hostname not in ("google.com", "www.google.com")
+            ):
+                return final_url
+        return url
     except Exception:
         logger.debug("Could not resolve Google redirect %s", url, exc_info=True)
         return url

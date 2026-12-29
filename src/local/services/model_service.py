@@ -183,6 +183,7 @@ class ModelService(BaseService):
                     {"role": "user", "content": summary_input},
                 ],
                 stream=False,
+                think=bool(gen_cfg.get("think", True)),
                 options=options,
             )
         finally:

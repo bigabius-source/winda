@@ -800,3 +800,30 @@ def test_generate_enforces_total_tool_call_limit_across_iterations():
     assert len(tool_log) == 4
     assert tool_log[2]["result"].startswith("[error: maximum tool calls per query (2)")
     assert tool_log[3]["result"].startswith("[error: maximum tool calls per query (2)")
+
+
+
+def test_generate_disables_ollama_thinking_when_setting_is_false():
+    agent = _make_agent()
+    agent._think = False
+    response = _make_ollama_response("Direct answer")
+    with patch.object(agent._ollama_client, "chat", return_value=response):
+        answer, thinking, _, _ = agent._generate(
+            [{"role": "user", "content": "hello"}], "think-disabled"
+        )
+
+    assert answer == "Direct answer"
+    assert thinking == ""
+    assert agent._ollama_client.chat.call_args.kwargs["think"] is False
+
+
+def test_config_reload_applies_disabled_thinking_setting():
+    agent = _make_agent()
+    agent._think = True
+    with patch(
+        "local.agents.generator_agent.get_config",
+        return_value={"think": False},
+    ):
+        agent._handle_config_reload()
+
+    assert agent._think is False
