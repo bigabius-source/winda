@@ -14,6 +14,7 @@ hiddenimports = []
 for package in (
     "local",
     "chromadb",
+    "onnxruntime",
     "ollama",
     "playwright",
     "PySide6",
