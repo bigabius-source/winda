@@ -139,3 +139,40 @@ def test_image_only_generation_waits_even_without_text(monkeypatch):
         bridge._send_prompt_worker("Нарисуй верблюда")
     assert 78 <= clock[0] < 90
 
+def test_text_reply_is_not_blocked_by_pending_media(monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr(remote_app.time, "monotonic", lambda: clock[0])
+    monkeypatch.setattr(remote_app.time, "sleep", lambda seconds: clock.__setitem__(0, clock[0] + seconds))
+
+    class FakePage:
+        url = "https://www.google.com/ai"
+
+        def bring_to_front(self):
+            pass
+
+    class FakePrompt:
+        def fill(self, _prompt):
+            pass
+
+        def press(self, _key):
+            pass
+
+    bridge = remote_app.BrowserBridge.__new__(remote_app.BrowserBridge)
+    monkeypatch.setattr(bridge, "_get_page", lambda: FakePage())
+    monkeypatch.setattr(remote_app.BrowserBridge, "_prompt_box", staticmethod(lambda _page: FakePrompt()))
+    monkeypatch.setattr(
+        remote_app.BrowserBridge,
+        "_extract_response",
+        staticmethod(lambda *_args: {
+            "answer": "Сегодня в Сочи прохладно, идёт небольшой дождь.",
+            "links": [],
+            "images": [],
+            "busy": False,
+            "mediaPending": True,
+        }),
+    )
+
+    result = bridge._send_prompt_worker("Какая погода сегодня в Сочи?")
+    assert "Сочи" in result["answer"]
+    assert clock[0] < 10
+

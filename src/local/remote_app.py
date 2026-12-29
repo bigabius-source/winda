@@ -284,13 +284,12 @@ class BrowserBridge:
                   (!/^https?:\/\//i.test(src) || new URL(src).origin !== location.origin);
                 return {src: usable ? src : '', alt: el.alt || el.getAttribute('aria-label') || '', width, height};
               })).then(items => items.filter(x => x.src && x.width >= 160 && x.height >= 120));
-              const generationBusy = busyText.test(container.innerText || '') ||
-                container.querySelector('[aria-busy="true"], [role="progressbar"]') !== null;
+              const generationBusy = busyText.test(container.innerText || '');
               return {
                 answer: answerText,
                 links: [...new Map(links.map(x => [x.url, x])).values()].slice(0, 30),
                 images: [...new Map(images.map(x => [x.src, x])).values()].slice(0, 12),
-                busy: generationBusy || mediaPending,
+                busy: generationBusy,
                 mediaPending
               };
             }""",
@@ -331,6 +330,10 @@ class BrowserBridge:
             if current.get("busy"):
                 stable_since = None
                 continue
+            # Pending decorative/media assets must not block ordinary text replies.
+            if image_prompt and current.get("mediaPending"):
+                stable_since = None
+                continue
             image_wait_elapsed = (
                 time.monotonic() - image_wait_started
                 if image_wait_started is not None
@@ -356,7 +359,7 @@ class BrowserBridge:
                 continue
             stable_since = stable_since or time.monotonic()
             stable_for = time.monotonic() - stable_since
-            if current.get("mediaPending") or stable_for < 3:
+            if (image_prompt and current.get("mediaPending")) or stable_for < 3:
                 continue
             result = current
             break
