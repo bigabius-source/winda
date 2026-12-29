@@ -7,7 +7,6 @@ import json
 import os
 import secrets
 import socket
-import threading
 import time
 from pathlib import Path
 from contextlib import asynccontextmanager
@@ -56,7 +55,6 @@ class BrowserBridge:
         from concurrent.futures import ThreadPoolExecutor
 
         self.cdp_url = cdp_url
-        self._lock = threading.Lock()
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="winda-browser")
         self._playwright = None
         self._browser = None
@@ -149,7 +147,8 @@ class BrowserBridge:
                 )
             except PlaywrightTimeoutError:
                 continue
-            if current and current != before and len(current) > len(prompt) + 30:
+            added_text = current[len(before):] if current.startswith(before) else current
+            if current and current != before and len(added_text) > len(prompt) + 40:
                 if current == last_text:
                     stable_since = stable_since or time.monotonic()
                     if time.monotonic() - stable_since >= 3:
@@ -177,14 +176,10 @@ class BrowserBridge:
         return {"answer": answer, "images": images[:20], "url": page.url}
 
     def send_prompt(self, prompt: str) -> dict[str, Any]:
-        if not self._lock.acquire(blocking=False):
-            raise RuntimeError("Предыдущий запрос ещё выполняется. Попробуйте позже.")
         try:
-            return self._executor.submit(self._send_prompt_worker, prompt).result(timeout=300)
+            return self._executor.submit(self._send_prompt_worker, prompt).result(timeout=600)
         except TimeoutError as exc:
             raise RuntimeError("Истекло время ожидания ответа Google AI Mode.") from exc
-        finally:
-            self._lock.release()
 
     def close(self) -> None:
         def stop_worker() -> None:
