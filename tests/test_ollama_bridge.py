@@ -197,7 +197,37 @@ def test_system_prompt_requires_google_tool_for_image_generation():
     from local.ollama_bridge import GOOGLE_TOOL, SYSTEM_PROMPT
 
     assert "обязательно вызови" in SYSTEM_PROMPT
+    assert "не вернул файл изображения" in SYSTEM_PROMPT
     assert "генерации изображений" in GOOGLE_TOOL["function"]["description"]
+
+
+def test_image_generation_fails_closed_when_gemma_skips_google_tool():
+    client = FakeClient([{"message": {
+        "role": "assistant",
+        "content": "Я нарисовал крокодила!",
+    }}])
+    agent = OllamaBridge(FakeBrowser(), client=client)
+
+    with pytest.raises(RuntimeError, match="не вызвала генерацию изображения"):
+        agent.process("Нарисуй крокодила")
+
+
+def test_image_generation_fails_closed_when_google_returns_no_generated_image():
+    browser = FakeBrowser(result={
+        "answer": "Крокодилы — это пресмыкающиеся.",
+        "links": [],
+        "images": [],
+        "url": "https://www.google.com/ai",
+    })
+    client = FakeClient([
+        {"message": {"role": "assistant", "content": "", "tool_calls": [{
+            "function": {"name": "google_ai_search", "arguments": {"query": "Нарисуй крокодила"}}
+        }]}},
+    ])
+    agent = OllamaBridge(browser, client=client)
+
+    with pytest.raises(RuntimeError, match="не вернул сгенерированное изображение"):
+        agent.process("Нарисуй крокодила")
 
 
 def test_gemma_final_answer_streams_to_event_callback():

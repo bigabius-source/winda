@@ -14,8 +14,10 @@ SYSTEM_PROMPT = """Ты — локальный управляющий и ред�
 самостоятельно. Если вопрос требует актуальных сведений, проверки фактов или
 внешнего поиска, вызови инструмент google_ai_search. Если пользователь просит
 создать, нарисовать или сгенерировать изображение, обязательно вызови
-google_ai_search с исходным запросом для генерации в Google AI Mode; не заменяй
-генерацию одним текстовым описанием.
+google_ai_search с исходным запросом. После вызова проверь, что инструмент вернул
+именно сгенерированное изображение. Никогда не утверждай, что изображение создано,
+если инструмент не вернул файл изображения; обычные фотографии из поиска не
+считай результатом генерации.
 
 После получения результата Google обязательно подготовь собственный окончательный
 ответ: убери повторы, служебные надписи, навигационный и рекламный мусор, лишние
@@ -206,6 +208,11 @@ class OllamaBridge:
             if not isinstance(calls, list):
                 raise RuntimeError("Gemma вернула некорректный список вызовов инструмента.")
             if not calls:
+                if self._expects_generated_image(prompt) and tool_call_count == 0:
+                    raise RuntimeError(
+                        "Gemma не вызвала генерацию изображения через Google AI Mode. "
+                        "Повторите запрос, начав его со слов «Создай изображение»."
+                    )
                 answer = str(message.get("content") or "").strip()
                 if not answer:
                     raise RuntimeError("Gemma не сформировала окончательный ответ.")
@@ -241,6 +248,11 @@ class OllamaBridge:
                         tool_call_count += 1
                         try:
                             result = self.browser_bridge.send_prompt(query)
+                            if self._expects_generated_image(prompt) and not result.get("images"):
+                                raise RuntimeError(
+                                    "Google AI Mode вернул текст или поисковые фотографии, "
+                                    "но не вернул сгенерированное изображение."
+                                )
                             self._merge_unique(images, result.get("images"), "src")
                             self._merge_unique(links, result.get("links"), "url")
                             source_url = result.get("url") or source_url
@@ -259,6 +271,10 @@ class OllamaBridge:
                                 "images": image_metadata,
                             }
                         except Exception as exc:
+                            if self._expects_generated_image(prompt):
+                                raise RuntimeError(
+                                    f"Не удалось подтвердить генерацию изображения: {exc}"
+                                ) from exc
                             tool_result = {"error": str(exc)}
 
                 messages.append({

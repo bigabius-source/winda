@@ -333,10 +333,22 @@ class BrowserBridge:
     def _expects_generated_image(prompt: str) -> bool:
         return bool(
             re.search(
-                r"\b(?:draw|paint)\b|\b(?:generate|create)\b.{0,30}\b(?:image|picture|illustration)\b|нарисуй|изобрази|сгенерируй|создай.{0,24}(?:картин|изображен)",
+                r"\b(?:draw|paint)\b|\b(?:generate|create|make)\b.{0,40}\b(?:image|picture|illustration)\b|нарисуй|изобрази|сгенерируй|создай.{0,32}(?:картин|изображен|рисунок)|сделай.{0,24}(?:картин|изображен|рисунок)",
                 prompt,
                 re.IGNORECASE,
             )
+        )
+
+    @staticmethod
+    def _google_prompt(prompt: str) -> str:
+        """Make image-generation intent explicit so AI Mode does not return a web image search."""
+        if not BrowserBridge._expects_generated_image(prompt):
+            return prompt
+        return (
+            "Создай новое изображение с помощью встроенной генерации изображений "
+            "Google AI Mode (Nano Banana). Не выполняй поиск существующих фотографий "
+            "и не подбирай картинки из интернета. Сгенерируй именно новое изображение "
+            "по этому описанию: " + prompt
         )
 
     @staticmethod
@@ -480,10 +492,11 @@ class BrowserBridge:
     def _send_prompt_worker(self, prompt: str) -> dict[str, Any]:
         page = self._get_page()
         page.bring_to_front()
-        box = self._prompt_box(page)
-        box.fill(prompt)
-        box.press("Enter")
         image_prompt = self._expects_generated_image(prompt)
+        google_prompt = self._google_prompt(prompt)
+        box = self._prompt_box(page)
+        box.fill(google_prompt)
+        box.press("Enter")
         deadline = time.monotonic() + (20 if image_prompt else 180)
         last_snapshot = ""
         stable_since = None
@@ -491,7 +504,7 @@ class BrowserBridge:
         while time.monotonic() < deadline:
             time.sleep(0.25 if image_prompt else 1)
             try:
-                current = self._extract_response(page, prompt)
+                current = self._extract_response(page, google_prompt)
             except Exception:
                 continue
             answer = current.get("answer", "").strip()

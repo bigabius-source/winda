@@ -238,6 +238,17 @@ def test_generated_image_download_uses_cdp_events_and_restores_chrome_behavior(t
     )
     assert cdp.detached
 
+def test_google_prompt_forces_image_generation_instead_of_web_image_search():
+    prompt = "Нарисуй крокодила"
+    prepared = remote_app.BrowserBridge._google_prompt(prompt)
+
+    assert "Создай новое изображение" in prepared
+    assert "Nano Banana" in prepared
+    assert "Не выполняй поиск существующих фотографий" in prepared
+    assert prepared.endswith(prompt)
+    assert remote_app.BrowserBridge._google_prompt("Какая погода в Сочи?") == "Какая погода в Сочи?"
+
+
 def test_generated_image_requests_are_detected():
     detect = remote_app.BrowserBridge._expects_generated_image
     assert detect("Нарисуй верблюда в пустыне")
