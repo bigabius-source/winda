@@ -70,8 +70,17 @@ def test_response_extractor_collects_answer_links_and_images():
     source = inspect.getsource(remote_app.BrowserBridge._extract_response)
     assert "Ответ в режиме ИИ" in source
     assert "querySelectorAll('a[href]')" in source
-    assert "querySelectorAll('img, [role=\"img\"]')" in source
+    assert "querySelectorAll('img, [role=\"img\"], canvas" in source
     assert "canvas" in source
     assert "Перейти к основному контенту" in source
     assert r".split('\\n')" in source
     assert r"cleaned.join('\\n')" in source
+
+def test_generated_image_requests_are_detected():
+    detect = remote_app.BrowserBridge._expects_generated_image
+    assert detect("Нарисуй верблюда в пустыне")
+    assert detect("Создай картинку с космическим кораблём")
+    assert detect("Generate an image of a mountain")
+    assert not detect("Какие сайты показывают картинки погоды?")
+    assert not detect("Расскажи, как создают изображения")
+
