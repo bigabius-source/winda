@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import base64
 import hmac
 import json
+import mimetypes
 import os
 import re
 import secrets
@@ -321,45 +323,75 @@ class BrowserBridge:
             )
         )
 
+    @staticmethod
+    def _download_generated_image(page, timeout_ms: int) -> dict[str, Any] | None:
+        """Click Google's dedicated generated-image download control and return its file."""
+        button = page.locator(
+            'button[aria-label="Скачать это изображение, сгенерированное ИИ"]'
+        ).last
+        try:
+            if not button.is_visible() or not button.is_enabled():
+                return None
+            with page.expect_download(timeout=max(1, timeout_ms)) as download_info:
+                button.click(timeout=max(1, timeout_ms))
+            download = download_info.value
+            path = download.path()
+            if not path:
+                raise RuntimeError("Chrome не предоставил скачанный файл изображения.")
+            image_bytes = Path(path).read_bytes()
+            if not image_bytes:
+                raise RuntimeError("Google скачал пустой файл изображения.")
+            filename = download.suggested_filename or "generated-image.png"
+            mime_type = mimetypes.guess_type(filename)[0] or "image/png"
+            encoded = base64.b64encode(image_bytes).decode("ascii")
+            return {
+                "src": f"data:{mime_type};base64,{encoded}",
+                "alt": "Изображение, сгенерированное ИИ",
+                "width": 0,
+                "height": 0,
+                "filename": filename,
+            }
+        except Exception as exc:
+            # A missing download event is a normal timeout condition; other failures
+            # are surfaced to the caller instead of silently losing the original file.
+            from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+
+            if isinstance(exc, PlaywrightTimeoutError):
+                return None
+            raise RuntimeError(f"Не удалось скачать сгенерированное изображение: {exc}") from exc
+
     def _send_prompt_worker(self, prompt: str) -> dict[str, Any]:
         page = self._get_page()
         page.bring_to_front()
         box = self._prompt_box(page)
         box.fill(prompt)
         box.press("Enter")
-        deadline = time.monotonic() + 180
         image_prompt = self._expects_generated_image(prompt)
-        image_wait_seconds = 75
-        image_wait_started = time.monotonic() if image_prompt else None
+        deadline = time.monotonic() + (15 if image_prompt else 180)
         last_snapshot = ""
         stable_since = None
         result: dict[str, Any] = {"answer": "", "links": [], "images": []}
         while time.monotonic() < deadline:
-            time.sleep(1)
+            time.sleep(0.25 if image_prompt else 1)
             try:
                 current = self._extract_response(page, prompt)
             except Exception:
                 continue
             answer = current.get("answer", "").strip()
             images = current.get("images") or []
+            if image_prompt:
+                remaining_ms = max(1, int((deadline - time.monotonic()) * 1000))
+                downloaded = self._download_generated_image(page, remaining_ms)
+                if downloaded:
+                    result = current
+                    result["images"] = [downloaded]
+                    break
+                continue
             if current.get("busy"):
                 stable_since = None
                 continue
             # Pending decorative/media assets must not block ordinary text replies.
-            if image_prompt and current.get("mediaPending"):
-                stable_since = None
-                continue
-            image_wait_elapsed = (
-                time.monotonic() - image_wait_started
-                if image_wait_started is not None
-                else image_wait_seconds
-            )
-            if image_prompt and not images and image_wait_elapsed < image_wait_seconds:
-                stable_since = None
-                continue
-            if len(answer) < 35 and not images and not (
-                image_prompt and image_wait_elapsed >= image_wait_seconds
-            ):
+            if len(answer) < 35 and not images:
                 stable_since = None
                 continue
             snapshot = json.dumps(
@@ -374,10 +406,15 @@ class BrowserBridge:
                 continue
             stable_since = stable_since or time.monotonic()
             stable_for = time.monotonic() - stable_since
-            if (image_prompt and current.get("mediaPending")) or stable_for < 3:
+            if stable_for < 3:
                 continue
             result = current
             break
+        if image_prompt and not result.get("images"):
+            raise RuntimeError(
+                "Google AI Mode не успел подготовить и скачать изображение за 15 секунд. "
+                "Проверьте вкладку Chrome и повторите запрос."
+            )
         if not result.get("answer") and not result.get("images"):
             raise RuntimeError(
                 "Google AI Mode не вернул ответ за отведённое время. "
