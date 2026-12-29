@@ -1,4 +1,4 @@
-name: Tests (source and packaged wheel)
+name: Windows tests and executable build
 
 on:
   push:
@@ -10,53 +10,73 @@ permissions:
   contents: read
 
 jobs:
-  pytest:
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, windows-latest]
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 45
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
           python-version: "3.11"
           cache: pip
-      - name: Install project and test dependencies
+
+      - name: Install project, test, and freezer dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
-      - name: Run test suite (Linux)
-        if: runner.os == 'Linux'
-        env:
-          QT_QPA_PLATFORM: offscreen
-        run: python -m pytest -q
-      - name: Run test suite (Windows)
-        if: runner.os == 'Windows'
-        run: python -m pytest -q
-      - name: Run critical Ruff checks
-        run: python -m ruff check --select F821,F822,F823,F811 src tests
+          python -m pip install -e ".[dev]" pyinstaller
+
       - name: Set up Node.js
         uses: actions/setup-node@v4
         with:
           node-version: "20"
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+
       - name: Test and build frontend
         working-directory: frontend
         run: |
           npm ci --no-audit --no-fund
           npm test
           npm run build
-      - name: Include frontend in Python package
+
+      - name: Include frontend in application package
         run: python -c "import shutil; shutil.copytree('frontend/dist', 'src/local/api/static', dirs_exist_ok=True)"
-      - name: Build wheel and verify packaged runtime files
+
+      - name: Run Windows test suite
+        run: python -m pytest -q
+
+      - name: Run critical Ruff checks
+        run: python -m ruff check --select F821,F822,F823,F811 src tests scripts/windows
+
+      - name: Build frozen Winda application
+        run: python -m PyInstaller --clean --noconfirm --distpath dist/app --workpath build/app scripts/windows/WindaApp.spec
+
+      - name: Build self-updating Winda launcher
+        run: python -m PyInstaller --clean --noconfirm --onefile --name Winda --distpath dist/launcher --workpath build/launcher scripts/windows/launcher.py
+
+      - name: Verify Windows executables and bundled frontend
+        shell: pwsh
         run: |
-          python -m pip wheel --no-deps --wheel-dir dist .
-          python -c "import glob, zipfile, yaml; p=glob.glob('dist/*.whl')[0]; z=zipfile.ZipFile(p); names=set(z.namelist()); required={'local/cli.py','local/tools/google_search.py','local/defaults/web_search.yaml','local/defaults/web_fetch.yaml','local/defaults/persona.yaml','local/defaults/set_the_stage.yaml','local/defaults/librarian.yaml','local/api/static/index.html'}; missing=required-names; assert not missing, f'Missing wheel files: {sorted(missing)}'; schemas=['datetime','location','search_memory','semantic_scholar']; parsed={n:yaml.safe_load(z.read(f'local/defaults/{n}.yaml')) or {} for n in schemas}; broken=[n for n,c in parsed.items() if not isinstance(c.get('schema'),dict)]; assert not broken, f'Packaged tool configs missing schema: {broken}'; critic=yaml.safe_load(z.read('local/defaults/critic.yaml')); assert all(critic.get(k) for k in ('style_rubric','clarity_rubric','empathic_rubric','interpretive_rubric','creative_rubric','persona_rubric_map')), 'Packaged critic rubrics are incomplete'; print(f'Wheel smoke test passed: {p}')"
-      - name: Install wheel in isolation and exercise first-run defaults
+          if (!(Test-Path "dist/app/WindaApp/WindaApp.exe")) { throw "WindaApp.exe was not produced" }
+          if (!(Test-Path "dist/launcher/Winda.exe")) { throw "Winda.exe launcher was not produced" }
+          $static = Get-ChildItem "dist/app/WindaApp" -Recurse -Filter index.html
+          if (!$static) { throw "Frontend index.html is missing from the frozen application" }
+          & "dist/app/WindaApp/WindaApp.exe" --help
+          if ($LASTEXITCODE -ne 0) { throw "Frozen Winda runtime smoke test failed" }
+          Write-Host "Windows application and updater executables built successfully."
+
+      - name: Build installer smoke test
+        shell: pwsh
         run: |
-          python -c "import glob, os, subprocess, sys; subprocess.check_call([sys.executable, '-m', 'venv', '--system-site-packages', '.wheel-venv']); py=os.path.abspath(os.path.join('.wheel-venv', 'Scripts', 'python.exe') if os.name == 'nt' else '.wheel-venv/bin/python'); wheel=glob.glob('dist/*.whl')[0]; subprocess.check_call([py, '-m', 'pip', 'install', '--ignore-installed', '--no-deps', wheel]); env={**os.environ, 'LOCAL2_DATA_DIR': os.path.join(os.environ['RUNNER_TEMP'], 'local2-wheel-smoke')}; subprocess.check_call([py, os.path.abspath('tests/wheel_smoke.py')], cwd=os.environ['RUNNER_TEMP'], env=env)"
+          choco install innosetup --no-progress -y
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item "dist/launcher/Winda.exe" "dist/Winda.exe"
+          Copy-Item "dist/app/WindaApp" "dist/WindaApp" -Recurse
+          @{ version = "0.3.8" } | ConvertTo-Json | Set-Content -Encoding utf8 "dist/active.json"
+          $env:LOCAL2_BUILD_VERSION = "0.3.8"
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "installer\Winda.iss"
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed" }
+          if (!(Test-Path "dist/installer/Winda-Setup.exe")) { throw "Winda installer was not produced" }

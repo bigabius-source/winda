@@ -1,0 +1,103 @@
+name: Build and publish Windows release
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Resolve release version
+        id: version
+        shell: pwsh
+        run: |
+          if ("${{ github.ref_type }}" -eq "tag") {
+            $tag = "${{ github.ref_name }}"
+          } else {
+            $tag = "v" + (Select-String -Path pyproject.toml -Pattern '^\s*version\s*=\s*"([^"]+)"').Matches[0].Groups[1].Value
+          }
+          $version = $tag -replace '^v', ''
+          "tag=$tag" >> $env:GITHUB_OUTPUT
+          "version=$version" >> $env:GITHUB_OUTPUT
+          "LOCAL2_BUILD_VERSION=$version" >> $env:GITHUB_ENV
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install runtime and build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install . pyinstaller
+
+      - name: Build frontend
+        working-directory: frontend
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+
+      - name: Include frontend in frozen application
+        run: python -c "import shutil; shutil.copytree('frontend/dist', 'src/local/api/static', dirs_exist_ok=True)"
+
+      - name: Build Winda application directory
+        run: python -m PyInstaller --clean --noconfirm --distpath dist/app --workpath build/app scripts/windows/WindaApp.spec
+
+      - name: Build standalone Winda updater launcher
+        run: python -m PyInstaller --clean --noconfirm --onefile --name Winda --distpath dist/launcher --workpath build/launcher scripts/windows/launcher.py
+
+      - name: Assemble release assets
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item "dist/launcher/Winda.exe" "dist/Winda.exe"
+          $version = "${{ steps.version.outputs.version }}"
+          @{ version = $version } | ConvertTo-Json | Set-Content -Encoding utf8 "dist/active.json"
+          Copy-Item "dist/app/WindaApp" "dist/WindaApp" -Recurse
+          Compress-Archive -Path "dist/WindaApp/*" -DestinationPath "dist/Winda-win-x64.zip" -CompressionLevel Optimal
+          $hash = (Get-FileHash "dist/Winda-win-x64.zip" -Algorithm SHA256).Hash.ToLower()
+          "$hash  Winda-win-x64.zip" | Set-Content -Encoding ascii "dist/Winda-win-x64.zip.sha256"
+
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Build Windows installer
+        shell: pwsh
+        run: |
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "installer\Winda.iss"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify release outputs
+        shell: pwsh
+        run: |
+          foreach ($file in @("dist/Winda.exe", "dist/Winda-win-x64.zip", "dist/Winda-win-x64.zip.sha256", "dist/installer/Winda-Setup.exe")) {
+            if (!(Test-Path $file)) { throw "Missing release output: $file" }
+          }
+
+      - name: Publish GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/installer/Winda-Setup.exe
+            dist/Winda-win-x64.zip
+            dist/Winda-win-x64.zip.sha256
