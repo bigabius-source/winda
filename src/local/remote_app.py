@@ -21,6 +21,7 @@ from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
+from local.ollama_bridge import OllamaBridge
 
 DATA_DIR = Path.home() / ".local2"
 ACCESS_FILE = DATA_DIR / "remote_access.json"
@@ -573,9 +574,11 @@ class BrowserBridge:
 PIN = _load_or_create_pin()
 CDP_URL = os.environ.get("WINDA_CDP_URL", DEFAULT_CDP_URL)
 bridge = BrowserBridge(CDP_URL)
+ollama_agent = OllamaBridge(bridge)
 @asynccontextmanager
 async def _lifespan(_app):
     yield
+    await run_in_threadpool(ollama_agent.close)
     await run_in_threadpool(bridge.close)
 
 
@@ -615,7 +618,7 @@ async def chat(
     if not prompt:
         raise HTTPException(status_code=422, detail="Введите текст запроса.")
     try:
-        return await run_in_threadpool(bridge.send_prompt, prompt)
+        return await run_in_threadpool(ollama_agent.process, prompt)
     except RuntimeError as exc:
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
