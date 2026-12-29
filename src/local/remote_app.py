@@ -237,7 +237,7 @@ class BrowserBridge:
         deadline = time.monotonic() + 180
         image_prompt = self._expects_generated_image(prompt)
         image_wait_seconds = 75
-        image_wait_started = None
+        image_wait_started = time.monotonic() if image_prompt else None
         last_snapshot = ""
         stable_since = None
         result: dict[str, Any] = {"answer": "", "links": [], "images": []}
@@ -249,7 +249,20 @@ class BrowserBridge:
                 continue
             answer = current.get("answer", "").strip()
             images = current.get("images") or []
-            if current.get("busy") or (len(answer) < 35 and not images):
+            if current.get("busy"):
+                stable_since = None
+                continue
+            image_wait_elapsed = (
+                time.monotonic() - image_wait_started
+                if image_wait_started is not None
+                else image_wait_seconds
+            )
+            if image_prompt and not images and image_wait_elapsed < image_wait_seconds:
+                stable_since = None
+                continue
+            if len(answer) < 35 and not images and not (
+                image_prompt and image_wait_elapsed >= image_wait_seconds
+            ):
                 stable_since = None
                 continue
             snapshot = json.dumps(
@@ -264,10 +277,6 @@ class BrowserBridge:
                 continue
             stable_since = stable_since or time.monotonic()
             stable_for = time.monotonic() - stable_since
-            if image_prompt and not images:
-                image_wait_started = image_wait_started or time.monotonic()
-                if time.monotonic() - image_wait_started < image_wait_seconds:
-                    continue
             if current.get("mediaPending") or stable_for < 3:
                 continue
             result = current
