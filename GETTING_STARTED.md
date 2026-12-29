@@ -71,9 +71,11 @@ can be configured separately.
 
 ## Building and publishing
 
-Windows release builds are produced by GitHub Actions. Push a version tag such
-as `v0.3.9` to build the installer and update package, then publish the GitHub
-Release assets. The release must contain:
+Windows release builds are produced by GitHub Actions. After merging the Windows
+distribution changes, run **Build and publish Windows release** from the Actions
+tab to create the first release from the version in `pyproject.toml`. Later
+releases can be started by pushing a version tag such as `v0.3.9`. The release
+must contain:
 
 - `Winda-Setup.exe` — first install and launcher upgrade;
 - `Winda-win-x64.zip` — application payload used by automatic updates;
