@@ -236,7 +236,6 @@ class BrowserBridge:
               })).filter(x => x.title && answerText.includes(x.title) &&
                 /^https?:\\/\\//i.test(x.url) &&
                 !/(^|\\.)google\\./i.test(new URL(x.url).hostname));
-              const expectsGeneratedImage = /\b(?:draw|paint)\b|\b(?:generate|create)\b.{0,30}\b(?:image|picture|illustration)\b|нарисуй|изобрази|сгенерируй|создай.{0,24}(?:картин|изображен)/i.test(prompt);
               const displayAnswer = expectsGeneratedImage
                 ? answerText.split(/\\n(?=Другие варианты и стили изображения|Other image variations and styles)/i)[0]
                 : answerText;
