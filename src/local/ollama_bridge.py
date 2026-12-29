@@ -87,11 +87,17 @@ class OllamaBridge:
         )
         self._owns_client = client is None
 
-    def _chat(self, messages: list[dict[str, Any]], *, tools_enabled: bool) -> dict[str, Any]:
+    def _chat(
+        self,
+        messages: list[dict[str, Any]],
+        *,
+        tools_enabled: bool,
+        on_delta: Any | None = None,
+    ) -> dict[str, Any]:
         body: dict[str, Any] = {
             "model": self.model,
             "messages": messages,
-            "stream": False,
+            "stream": on_delta is not None,
             "think": False,
             "keep_alive": "10m",
             "options": {"num_ctx": self.num_ctx},
@@ -99,9 +105,34 @@ class OllamaBridge:
         if tools_enabled:
             body["tools"] = [GOOGLE_TOOL]
         try:
-            response = self._client.post(f"{self.base_url}/api/chat", json=body)
-            response.raise_for_status()
-            payload = response.json()
+            if on_delta is None:
+                response = self._client.post(f"{self.base_url}/api/chat", json=body)
+                response.raise_for_status()
+                payload = response.json()
+                if not isinstance(payload, dict) or not isinstance(payload.get("message"), dict):
+                    raise RuntimeError("Ollama вернула ответ в неожиданном формате.")
+                return payload["message"]
+
+            message: dict[str, Any] = {"role": "assistant", "content": "", "tool_calls": []}
+            with self._client.stream("POST", f"{self.base_url}/api/chat", json=body) as response:
+                response.raise_for_status()
+                for line in response.iter_lines():
+                    if not line:
+                        continue
+                    chunk = json.loads(line)
+                    chunk_message = chunk.get("message") if isinstance(chunk, dict) else None
+                    if not isinstance(chunk_message, dict):
+                        continue
+                    delta = str(chunk_message.get("content") or "")
+                    if delta:
+                        message["content"] += delta
+                        on_delta(delta)
+                    calls = chunk_message.get("tool_calls") or []
+                    if isinstance(calls, list):
+                        message["tool_calls"].extend(calls)
+            if not message["content"] and not message["tool_calls"]:
+                raise RuntimeError("Ollama завершила поток без ответа.")
+            return message
         except httpx.ConnectError as exc:
             raise RuntimeError(
                 "Не удалось подключиться к Ollama. Запустите Ollama и проверьте "
@@ -124,9 +155,6 @@ class OllamaBridge:
             raise RuntimeError(f"Ошибка соединения с Ollama: {exc}") from exc
         except ValueError as exc:
             raise RuntimeError("Ollama вернула некорректный JSON.") from exc
-        if not isinstance(payload, dict) or not isinstance(payload.get("message"), dict):
-            raise RuntimeError("Ollama вернула ответ в неожиданном формате.")
-        return payload["message"]
 
     @staticmethod
     def _merge_unique(target: list[dict[str, Any]], items: Any, key: str) -> None:
@@ -140,6 +168,7 @@ class OllamaBridge:
         self,
         prompt: str,
         history: list[dict[str, Any]] | None = None,
+        on_event: Any | None = None,
     ) -> dict[str, Any]:
         # Accept only plain user/assistant turns from the current browser session.
         # Never let a client inject system/tool messages into the model context.
@@ -160,12 +189,18 @@ class OllamaBridge:
         links: list[dict[str, Any]] = []
         source_url = ""
         tool_call_count = 0
+        if on_event:
+            on_event({"type": "status", "message": "Gemma анализирует запрос…"})
 
         # One model pass without Google, or a bounded tool loop followed by a final pass.
         for _ in range(self.max_tool_calls + 2):
             message = self._chat(
                 messages,
                 tools_enabled=tool_call_count < self.max_tool_calls,
+                on_delta=(
+                    (lambda delta: on_event({"type": "delta", "content": delta}))
+                    if on_event else None
+                ),
             )
             calls = message.get("tool_calls") or []
             if not isinstance(calls, list):
@@ -181,6 +216,10 @@ class OllamaBridge:
                     "url": source_url,
                 }
 
+            # Discard any pre-tool narration; only the post-tool Gemma answer is final.
+            if on_event:
+                on_event({"type": "reset"})
+                on_event({"type": "status", "message": "Google AI Mode выполняет запрос…"})
             # Preserve the assistant tool-call message exactly as Ollama returned it.
             messages.append(message)
             for call in calls:
@@ -227,6 +266,8 @@ class OllamaBridge:
                     "tool_name": name or "google_ai_search",
                     "content": json.dumps(tool_result, ensure_ascii=False),
                 })
+            if on_event:
+                on_event({"type": "status", "message": "Gemma обрабатывает результат Google…"})
 
         raise RuntimeError("Gemma не завершила обработку запроса после вызова инструмента.")
 
