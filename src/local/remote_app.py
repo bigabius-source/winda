@@ -154,7 +154,7 @@ class BrowserBridge:
               }
               const clone = container.cloneNode(true);
               clone.querySelectorAll('button, nav, header, footer, form, [role="navigation"], [role="toolbar"], [aria-hidden="true"]').forEach(el => el.remove());
-              const lines = (clone.innerText || '').split('\n').map(x => x.trim()).filter(Boolean);
+              const lines = (clone.innerText || '').split('\\n').map(x => x.trim()).filter(Boolean);
               const cleaned = [];
               for (const line of lines) {
                 if (line === prompt || line.includes('Чат в режиме ИИ:')) continue;
@@ -172,7 +172,7 @@ class BrowserBridge:
                 return {src, alt: el.alt || el.getAttribute('aria-label') || ''};
               }).filter(x => /^(https?:\/\/|data:image\/)/i.test(x.src));
               return {
-                answer: cleaned.join('\n'),
+                answer: cleaned.join('\\n'),
                 links: [...new Map(links.map(x => [x.url, x])).values()].slice(0, 30),
                 images: [...new Map(images.map(x => [x.src, x])).values()].slice(0, 12),
                 busy: busy.test(container.innerText || '')
