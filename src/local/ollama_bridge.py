@@ -120,13 +120,18 @@ class OllamaBridge:
                 return payload["message"]
 
             message: dict[str, Any] = {"role": "assistant", "content": "", "tool_calls": []}
+            done_reason = ""
             with self._client.stream("POST", f"{self.base_url}/api/chat", json=body) as response:
                 response.raise_for_status()
                 for line in response.iter_lines():
                     if not line:
                         continue
                     chunk = json.loads(line)
-                    chunk_message = chunk.get("message") if isinstance(chunk, dict) else None
+                    if not isinstance(chunk, dict):
+                        continue
+                    if chunk.get("done"):
+                        done_reason = str(chunk.get("done_reason") or "")
+                    chunk_message = chunk.get("message")
                     if not isinstance(chunk_message, dict):
                         continue
                     delta = str(chunk_message.get("content") or "")
@@ -136,9 +141,25 @@ class OllamaBridge:
                     calls = chunk_message.get("tool_calls") or []
                     if isinstance(calls, list):
                         message["tool_calls"].extend(calls)
-            if not message["content"] and not message["tool_calls"]:
-                raise RuntimeError("Ollama завершила поток без ответа.")
-            return message
+            if message["content"] or message["tool_calls"]:
+                return message
+
+            # Ollama/Gemma can occasionally close a streamed turn with an empty
+            # terminal chunk after a tool result. Retry that same turn once as a
+            # non-streaming request instead of losing the whole Winda response.
+            fallback_body = {**body, "stream": False}
+            fallback = self._client.post(
+                f"{self.base_url}/api/chat", json=fallback_body
+            )
+            fallback.raise_for_status()
+            payload = fallback.json()
+            fallback_message = payload.get("message") if isinstance(payload, dict) else None
+            if isinstance(fallback_message, dict) and (
+                fallback_message.get("content") or fallback_message.get("tool_calls")
+            ):
+                return fallback_message
+            reason = f" (done_reason={done_reason})" if done_reason else ""
+            raise RuntimeError(f"Ollama завершила поток и повторный запрос без ответа{reason}.")
         except httpx.ConnectError as exc:
             raise RuntimeError(
                 "Не удалось подключиться к Ollama. Запустите Ollama и проверьте "

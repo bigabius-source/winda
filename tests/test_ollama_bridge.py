@@ -230,6 +230,23 @@ def test_image_generation_fails_closed_when_google_returns_no_generated_image():
         agent.process("Нарисуй крокодила")
 
 
+def test_empty_gemma_stream_retries_once_without_streaming():
+    client = FakeClient([
+        [],
+        {"message": {"role": "assistant", "content": "Ответ после повтора."}},
+    ])
+    agent = OllamaBridge(FakeBrowser(), client=client)
+    events = []
+
+    result = agent.process("Привет", on_event=events.append)
+
+    assert result["answer"] == "Ответ после повтора."
+    assert client.calls[0][1]["stream"] is True
+    assert client.calls[1][1]["stream"] is False
+    assert len(client.calls) == 2
+    assert not any(event.get("type") == "delta" for event in events)
+
+
 def test_gemma_final_answer_streams_to_event_callback():
     client = FakeClient([[
         {"message": {"role": "assistant", "content": "Ответ "}, "done": False},
