@@ -92,7 +92,48 @@ def _read_cdp_port(profile: Path) -> int | None:
     return port if 1 <= port <= 65535 else None
 
 
+def _windows_pid_is_running(pid: int) -> bool:
+    """Check a Windows process with Win32 APIs (os.kill(pid, 0) is invalid there)."""
+    import ctypes
+
+    if pid <= 0:
+        return False
+
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    kernel32.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    kernel32.GetExitCodeProcess.argtypes = [
+        ctypes.c_void_p, ctypes.POINTER(ctypes.c_ulong)
+    ]
+    kernel32.GetExitCodeProcess.restype = ctypes.c_int
+    kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+    kernel32.CloseHandle.restype = ctypes.c_int
+
+    # PROCESS_QUERY_LIMITED_INFORMATION, STILL_ACTIVE, and Win32 errors.
+    handle = kernel32.OpenProcess(0x1000, False, int(pid))
+    if not handle:
+        error = ctypes.get_last_error()
+        if error in (5,):
+            return True
+        if error in (87, 1168):
+            return False
+        raise OSError(error, "OpenProcess failed")
+
+    try:
+        exit_code = ctypes.c_ulong()
+        if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+            error = ctypes.get_last_error()
+            if error == 5:
+                return True
+            raise OSError(error, "GetExitCodeProcess failed")
+        return exit_code.value == 259
+    finally:
+        kernel32.CloseHandle(handle)
+
+
 def _pid_is_running(pid: int) -> bool:
+    if os.name == "nt":
+        return _windows_pid_is_running(pid)
     try:
         os.kill(pid, 0)
         return True

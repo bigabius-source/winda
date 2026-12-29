@@ -677,3 +677,72 @@ def test_browser_endpoint_restarts_verified_owned_process_with_stale_cdp(tmp_pat
         "pid": 23456,
         "port": 9333,
     }
+
+
+
+def test_windows_pid_is_running_uses_process_exit_code(monkeypatch):
+    import ctypes
+
+    class FakeFunction:
+        def __init__(self, callback):
+            self.callback = callback
+        def __call__(self, *args):
+            return self.callback(*args)
+
+    class FakeKernel32:
+        def __init__(self, exit_code):
+            self.closed = []
+            self.OpenProcess = FakeFunction(lambda *args: 1234)
+            def get_exit_code(handle, output):
+                output._obj.value = exit_code
+                return 1
+            self.GetExitCodeProcess = FakeFunction(get_exit_code)
+            self.CloseHandle = FakeFunction(lambda handle: self.closed.append(handle) or 1)
+
+    kernel = FakeKernel32(259)
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *args, **kwargs: kernel, raising=False)
+    assert google_search_module._windows_pid_is_running(12345) is True
+    assert kernel.closed == [1234]
+
+    kernel = FakeKernel32(0)
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *args, **kwargs: kernel, raising=False)
+    assert google_search_module._windows_pid_is_running(12345) is False
+    assert kernel.closed == [1234]
+
+
+def test_windows_pid_is_running_handles_invalid_pid(monkeypatch):
+    import ctypes
+
+    class FakeFunction:
+        def __init__(self, callback):
+            self.callback = callback
+        def __call__(self, *args):
+            return self.callback(*args)
+
+    class FakeKernel32:
+        OpenProcess = FakeFunction(lambda *args: None)
+        GetExitCodeProcess = FakeFunction(lambda *args: 0)
+        CloseHandle = FakeFunction(lambda *args: 1)
+
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *args, **kwargs: FakeKernel32(), raising=False)
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: 87, raising=False)
+    assert google_search_module._windows_pid_is_running(12345) is False
+
+
+def test_windows_pid_is_running_treats_access_denied_as_running(monkeypatch):
+    import ctypes
+
+    class FakeFunction:
+        def __init__(self, callback):
+            self.callback = callback
+        def __call__(self, *args):
+            return self.callback(*args)
+
+    class FakeKernel32:
+        OpenProcess = FakeFunction(lambda *args: None)
+        GetExitCodeProcess = FakeFunction(lambda *args: 0)
+        CloseHandle = FakeFunction(lambda *args: 1)
+
+    monkeypatch.setattr(ctypes, "WinDLL", lambda *args, **kwargs: FakeKernel32(), raising=False)
+    monkeypatch.setattr(ctypes, "get_last_error", lambda: 5, raising=False)
+    assert google_search_module._windows_pid_is_running(12345) is True
