@@ -19,6 +19,7 @@ import time
 from pathlib import Path
 from contextlib import asynccontextmanager
 from typing import Any
+from urllib.parse import parse_qs, urlsplit
 
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import HTMLResponse, StreamingResponse
@@ -131,12 +132,31 @@ class BrowserBridge:
         return self._page
 
     @staticmethod
+    def _is_ai_mode_url(url: str) -> bool:
+        """Accept only Google's AI Mode route, never a standard Search results page."""
+        try:
+            parsed = urlsplit(url)
+            host = (parsed.hostname or "").lower()
+            if not (host == "google.com" or host.endswith(".google.com")):
+                return False
+            return (
+                parsed.path.rstrip("/") == "/ai"
+                or parse_qs(parsed.query).get("udm") == ["50"]
+            )
+        except ValueError:
+            return False
+
+    @staticmethod
     def _extract_response(page, prompt: str) -> dict[str, Any]:
         """Extract the latest AI response and its media/links, not the Google page chrome."""
         return page.evaluate(
             """async (prompt) => {
               let root = document.querySelector('main') || document.body;
-              const marker = /(?:Ответ в режиме ИИ, исходный запрос|AI Mode response|AI Overview)/i;
+              const marker = /(?:Ответ в режиме ИИ, исходный запрос|AI Mode response)/i;
+              const currentUrl = new URL(location.href);
+              const isAiModeUrl = currentUrl.pathname.replace(/\\/+$/, '') === '/ai' ||
+                currentUrl.searchParams.get('udm') === '50';
+              if (!isAiModeUrl) return {answer: '', links: [], images: [], busy: false, mediaPending: false};
               // Google sometimes renders the AI answer outside the selected <main>.
               if (!marker.test(root.innerText || '')) root = document.body;
               const busyText = /(?:обрабатывает ваш запрос|(?:изображение|картинк[ау])\\s+(?:генерируется|создаётся)|generating|thinking\.{0,3})/i;
@@ -200,7 +220,7 @@ class BrowserBridge:
               // Google also builds navigation and controls from generic DIVs. Start after
               // the explicit AI response marker instead of enumerating every page label.
               const markerLineIndex = lines.findIndex(line =>
-                /^(?:Ответ в режиме ИИ, исходный запрос|AI Mode response|AI Overview)/i.test(line)
+                /^(?:Ответ в режиме ИИ, исходный запрос|AI Mode response)/i.test(line)
               );
               // Without the marker, return nothing rather than leaking the surrounding page.
               const responseLines = markerLineIndex >= 0 ? lines.slice(markerLineIndex + 1) : [];
@@ -226,7 +246,7 @@ class BrowserBridge:
                 }
                 if (/^\\[(?:Начало|Конец) выделения\\]$/i.test(line)) continue;
                 if (line === prompt || line.includes('Чат в режиме ИИ:')) continue;
-                if (/^(?:Ответ в режиме ИИ, исходный запрос|AI Mode response|AI Overview|Перейти к предыдущему запросу|Ответ от режима ИИ готов\\.?|Справка по использованию специальных возможностей)$/i.test(line)) continue;
+                if (/^(?:Ответ в режиме ИИ, исходный запрос|AI Mode response|Перейти к предыдущему запросу|Ответ от режима ИИ готов\\.?|Справка по использованию специальных возможностей)$/i.test(line)) continue;
                 if (/^(?:Экспортировать в Таблицы|Экспорт в Google Таблицы…?|Таблица создана\\.?|Открыть Таблицы|Показать все|Свернуть|Общее|0 файлов)$/i.test(line)) continue;
                 if (/^(?:Скопировано|Не удалось скопировать|Не удалось перенести таблицу|Повторите попытку позже|Копировать|Поделиться|Хороший ответ|Плохой ответ|Об этом ответе|Спасибо, что сообщили нам)/i.test(line)) continue;
                 if (/^(?:Google Погода|Google Weather)$/i.test(line)) continue;
@@ -492,6 +512,11 @@ class BrowserBridge:
     def _send_prompt_worker(self, prompt: str) -> dict[str, Any]:
         page = self._get_page()
         page.bring_to_front()
+        if not self._is_ai_mode_url(page.url):
+            raise RuntimeError(
+                "Открыта обычная страница Google Search вместо Google AI Mode. "
+                "Winda не будет отправлять запрос в обычный поиск."
+            )
         image_prompt = self._expects_generated_image(prompt)
         google_prompt = self._google_prompt(prompt)
         box = self._prompt_box(page)
@@ -503,6 +528,11 @@ class BrowserBridge:
         result: dict[str, Any] = {"answer": "", "links": [], "images": []}
         while time.monotonic() < deadline:
             time.sleep(0.25 if image_prompt else 1)
+            if not self._is_ai_mode_url(page.url):
+                raise RuntimeError(
+                    "Google открыл обычную страницу поиска вместо Google AI Mode. "
+                    "Перейдите на вкладку Google AI Mode и повторите запрос."
+                )
             try:
                 current = self._extract_response(page, google_prompt)
             except Exception:
@@ -702,7 +732,7 @@ button:disabled{opacity:.5}#login{margin:auto;max-width:360px;width:100%;display
 </style></head><body><main>
 <header><h1>Winda</h1><span class="muted" id="state">LAN · Gemma + Google</span></header>
 <section id="login"><p>Введите PIN доступа Winda</p><input id="pin" type="password" inputmode="numeric" maxlength="8" placeholder="8 цифр"><button id="loginBtn">Подключиться</button><div id="error"></div></section>
-<section id="chat" hidden><div id="messages"><p class="muted">Напишите сообщение — Gemma обработает его и при необходимости обратится к Google.</p></div>
+<section id="chat" hidden><div id="messages"><p class="muted">Напишите сообщение — Gemma обработает его и при необходимости обратится к Google AI Mode.</p></div>
 <form id="form"><textarea id="prompt" placeholder="Спросите что-нибудь…" required></textarea><button id="send">Отправить</button></form><div id="error2"></div></section>
 </main><script>
 const $=id=>document.getElementById(id);let pin=sessionStorage.getItem("winda-pin")||"";let history=[];

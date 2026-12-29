@@ -465,3 +465,36 @@ def test_chat_stream_endpoint_emits_ndjson_events(monkeypatch):
     assert '"type": "delta"' in body
     assert '"type": "result"' in body
     assert '"answer": "Готово."' in body
+
+
+
+def test_ai_mode_url_rejects_standard_google_search_and_accepts_ai_mode():
+    is_ai_mode = remote_app.BrowserBridge._is_ai_mode_url
+
+    assert is_ai_mode("https://www.google.com/ai")
+    assert is_ai_mode("https://www.google.com/search?q=test&udm=50")
+    assert not is_ai_mode("https://www.google.com/search?q=test")
+    assert not is_ai_mode("https://www.google.com/search?q=test&udm=2")
+    assert not is_ai_mode("https://www.bing.com/search?q=test")
+
+
+def test_response_extractor_does_not_accept_google_ai_overview_as_ai_mode():
+    source = inspect.getsource(remote_app.BrowserBridge._extract_response)
+
+    assert "AI Overview" not in source
+    assert "currentUrl.searchParams.get('udm') === '50'" in source
+    assert "if (!isAiModeUrl) return" in source
+
+
+def test_worker_rejects_redirect_to_standard_google_search(monkeypatch):
+    class FakePage:
+        url = "https://www.google.com/search?q=ordinary+search"
+
+        def bring_to_front(self):
+            pass
+
+    bridge = remote_app.BrowserBridge.__new__(remote_app.BrowserBridge)
+    monkeypatch.setattr(bridge, "_get_page", lambda: FakePage())
+
+    with pytest.raises(RuntimeError, match="обычную страницу Google Search"):
+        bridge._send_prompt_worker("Какая погода в Сочи?")

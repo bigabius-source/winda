@@ -13,9 +13,11 @@ import httpx
 SYSTEM_PROMPT = """Ты — локальный управляющий и редактор ответов Winda.
 Каждое сообщение пользователя сначала обрабатывай сам. Для простых задач отвечай
 самостоятельно. Если вопрос требует актуальных сведений, проверки фактов или
-внешнего поиска, вызови инструмент google_ai_search. Если пользователь просит
+внешнего поиска, используй только инструмент google_ai_mode. Не используй обычный
+поиск, сторонние поисковые инструменты или альтернативные источники: весь внешний
+поиск Winda выполняется исключительно через Google AI Mode. Если пользователь просит
 создать, нарисовать или сгенерировать изображение, обязательно вызови
-google_ai_search с исходным запросом. После вызова проверь, что инструмент вернул
+google_ai_mode с исходным запросом. После вызова проверь, что инструмент вернул
 именно сгенерированное изображение. Никогда не утверждай, что изображение создано,
 если инструмент не вернул файл изображения; обычные фотографии из поиска не
 считай результатом генерации.
@@ -37,9 +39,10 @@ google_ai_search с исходным запросом. После вызова �
 GOOGLE_TOOL = {
     "type": "function",
     "function": {
-        "name": "google_ai_search",
+        "name": "google_ai_mode",
         "description": (
-            "Выполнить запрос в Google AI Mode через уже открытый Chrome Winda. "
+            "Единственный внешний инструмент Winda: выполнить запрос именно в Google AI Mode "
+            "через уже открытый Chrome. Это не обычный Google Search. "
             "Используй для актуальных сведений, внешнего поиска, проверки фактов и "
             "генерации изображений через Google AI Mode по просьбе пользователя."
         ),
@@ -245,7 +248,7 @@ class OllamaBridge:
                 name = function.get("name", "")
                 arguments = function.get("arguments") or {}
                 tool_result: dict[str, Any]
-                if name != "google_ai_search":
+                if name != "google_ai_mode":
                     tool_result = {"error": f"Неизвестный инструмент: {name}"}
                 elif tool_call_count >= self.max_tool_calls:
                     tool_result = {"error": "Достигнут лимит вызовов инструмента."}
@@ -290,7 +293,7 @@ class OllamaBridge:
 
                 messages.append({
                     "role": "tool",
-                    "tool_name": name or "google_ai_search",
+                    "tool_name": name or "google_ai_mode",
                     "content": json.dumps(tool_result, ensure_ascii=False),
                 })
             if on_event:

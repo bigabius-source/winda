@@ -96,7 +96,7 @@ def test_simple_message_always_passes_through_gemma_without_google():
     assert request["keep_alive"] == "10m"
     assert request["options"]["num_ctx"] == 16384
     assert request["stream"] is False
-    assert request["tools"][0]["function"]["name"] == "google_ai_search"
+    assert request["tools"][0]["function"]["name"] == "google_ai_mode"
 
 
 def test_google_tool_result_returns_to_gemma_and_media_stays_out_of_model_context():
@@ -106,7 +106,7 @@ def test_google_tool_result_returns_to_gemma_and_media_stays_out_of_model_contex
             "content": "",
             "tool_calls": [{
                 "function": {
-                    "name": "google_ai_search",
+                    "name": "google_ai_mode",
                     "arguments": {"query": "Проверить актуальные сведения"},
                 }
             }],
@@ -127,7 +127,7 @@ def test_google_tool_result_returns_to_gemma_and_media_stays_out_of_model_contex
     second_request = client.calls[1][1]
     tool_message = second_request["messages"][-1]
     assert tool_message["role"] == "tool"
-    assert tool_message["tool_name"] == "google_ai_search"
+    assert tool_message["tool_name"] == "google_ai_mode"
     assert "Сырой ответ Google" in tool_message["content"]
     assert "PRIVATE_IMAGE_BYTES" not in tool_message["content"]
     assert json.loads(tool_message["content"])["images"] == [{
@@ -144,7 +144,7 @@ def test_google_failure_is_returned_to_gemma_not_shown_directly():
             "content": "",
             "tool_calls": [{
                 "function": {
-                    "name": "google_ai_search",
+                    "name": "google_ai_mode",
                     "arguments": {"query": "Проверить"},
                 }
             }],
@@ -221,7 +221,7 @@ def test_image_generation_fails_closed_when_google_returns_no_generated_image():
     })
     client = FakeClient([
         {"message": {"role": "assistant", "content": "", "tool_calls": [{
-            "function": {"name": "google_ai_search", "arguments": {"query": "Нарисуй крокодила"}}
+            "function": {"name": "google_ai_mode", "arguments": {"query": "Нарисуй крокодила"}}
         }]}},
     ])
     agent = OllamaBridge(browser, client=client)
@@ -251,7 +251,7 @@ def test_streamed_tool_call_resets_preamble_and_streams_gemma_final():
         [
             {"message": {"role": "assistant", "content": "Сейчас поищу."}, "done": False},
             {"message": {"role": "assistant", "content": "", "tool_calls": [{
-                "function": {"name": "google_ai_search", "arguments": {"query": "Проверить"}}
+                "function": {"name": "google_ai_mode", "arguments": {"query": "Проверить"}}
             }]}, "done": True},
         ],
         [{"message": {"role": "assistant", "content": "Очищенный ответ."}, "done": True}],
@@ -269,3 +269,12 @@ def test_streamed_tool_call_resets_preamble_and_streams_gemma_final():
     assert "Очищенный ответ." == "".join(
         event["content"] for event in events if event["type"] == "delta"
     ).replace("Сейчас поищу.", "")
+
+
+
+def test_system_prompt_forbids_ordinary_and_alternative_search():
+    from local.ollama_bridge import GOOGLE_TOOL, SYSTEM_PROMPT
+
+    assert "только инструмент google_ai_mode" in SYSTEM_PROMPT
+    assert "исключительно через Google AI Mode" in SYSTEM_PROMPT
+    assert GOOGLE_TOOL["function"]["name"] == "google_ai_mode"
