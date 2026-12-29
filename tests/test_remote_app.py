@@ -80,6 +80,8 @@ def test_response_extractor_collects_answer_links_and_images():
     assert 'let mediaScope = rootFallback ? null : container' in source
     assert 'common.contains(download)' in source
     assert 'new URL(src).origin !== location.origin' in source
+    assert "const lines = (container.innerText || '').split('\\\\n')" in source
+    assert "clone.innerText" not in source
     assert 'const markerLineIndex = lines.findIndex' in source
     assert 'const responseLines = markerLineIndex >= 0 ? lines.slice(markerLineIndex + 1) : []' in source
     assert 'Начало|Конец' in source
