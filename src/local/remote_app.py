@@ -125,7 +125,7 @@ class BrowserBridge:
     def _extract_response(page, prompt: str) -> dict[str, Any]:
         """Extract the latest AI response and its media/links, not the Google page chrome."""
         return page.evaluate(
-            """(prompt) => {
+            """async (prompt) => {
               const root = document.querySelector('main') || document.body;
               const marker = /(?:Ответ в режиме ИИ, исходный запрос|AI Mode response|AI Overview)/i;
               const busyText = /(?:обрабатывает ваш запрос|(?:изображение|картинк[ау])\s+(?:генерируется|создаётся)|generating|thinking\.{0,3})/i;
@@ -208,6 +208,7 @@ class BrowserBridge:
                 if (el.tagName === 'CANVAS') {
                   try { src = el.toDataURL('image/png'); } catch (_) {}
                 } else if (el.tagName === 'IMG') {
+                  if (!src && /^(?:https?:\\/\\/|blob:|data:image\\/)/i.test(el.currentSrc || '')) src = el.currentSrc;
                   if (!src && el.getAttribute('data-src')) src = el.getAttribute('data-src');
                   if (!src && el.getAttribute('srcset')) src = el.currentSrc || '';
                   if (/^blob:/i.test(src)) {
