@@ -1,10 +1,11 @@
 # Changelog
 
-## Unreleased — Winda LAN bridge
+## 0.4.0 — 2026-12-29
 
 - Replaced the Windows app entry point with a lightweight LAN chat bridge to Google AI Mode.
 - Added PIN-protected mobile-friendly web UI, served on all LAN interfaces at port 8765.
-- Added Playwright CDP integration that attaches to an already-running Chrome session; it does not launch a second browser.
+- Added a persistent Playwright 1.66+ connection to the already-running Chrome default profile via `remote-debugging://chrome`; it does not launch a second browser or ask for approval on every chat turn.
+- Serialized requests through one browser worker so multiple LAN clients share the same Google AI Mode conversation safely.
 - Reduced the Windows runtime bundle to FastAPI, Uvicorn, Playwright, and Pydantic. Legacy LoCAL2 dependencies remain available through the optional `legacy` extra for the existing source/test suite.
 - Requires Chrome 144+ with Remote debugging enabled at `chrome://inspect/#remote-debugging`; Winda uses Playwright 1.66+ `remote-debugging://chrome` to attach to the existing default profile and respects Chrome’s per-session Allow prompt.
 

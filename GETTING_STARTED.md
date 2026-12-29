@@ -70,7 +70,7 @@ running `Winda.exe --no-update`.
 ## User data and upgrades
 
 Winda keeps its local access PIN and any retained user data in
-`%USERPROFILE%\\.local2`. Application updates do not overwrite this directory.
+`%USERPROFILE%\.local2`. Application updates do not overwrite this directory.
 Uninstalling Winda does not delete the data directory; remove it manually only
 if you intentionally want to erase local Winda data.
 
