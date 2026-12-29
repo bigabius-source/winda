@@ -79,7 +79,9 @@ def test_response_extractor_collects_answer_links_and_images():
     assert 'mediaPending' in source
     assert 'async (prompt) => {' in source
     assert 'let mediaScope = rootFallback ? null : container' in source
-    assert 'common.contains(download)' in source
+    assert 'mediaScope = generatedLabel ? container : null' in source
+    assert 'generatedLabel.compareDocumentPosition(el)' in source
+    assert 'followsGeneratedMarker' in source
     assert 'new URL(src).origin !== location.origin' in source
     assert "const lines = (container.innerText || '').split('\\\\n')" in source
     assert "clone.innerText" not in source
@@ -107,6 +109,8 @@ def test_response_extractor_collects_answer_links_and_images():
     downloader_source = inspect.getsource(remote_app.BrowserBridge._download_generated_image)
     assert 'time.monotonic() + (20 if image_prompt else 180)' in worker_source
     assert 'self._download_generated_image(page, remaining_ms, prompt)' in worker_source
+    assert 'existing = result.get("images") or []' in worker_source
+    assert 'if result.get("images"):' in worker_source
     assert 'browser.new_browser_cdp_session()' in downloader_source
     assert 'Browser.setDownloadBehavior' in downloader_source
     assert 'Browser.downloadWillBegin' in downloader_source
@@ -266,6 +270,48 @@ def test_image_only_generation_waits_even_without_text(monkeypatch):
     with pytest.raises(RuntimeError, match="не успел подготовить и скачать"):
         bridge._send_prompt_worker("Нарисуй верблюда")
     assert 19.5 <= clock[0] <= 20.5
+
+def test_generated_image_keeps_dom_variants_when_download_button_fails(monkeypatch):
+    class FakePage:
+        url = "https://www.google.com/ai"
+
+        def bring_to_front(self):
+            pass
+
+    class FakePrompt:
+        def fill(self, _prompt):
+            pass
+
+        def press(self, _key):
+            pass
+
+    bridge = remote_app.BrowserBridge.__new__(remote_app.BrowserBridge)
+    monkeypatch.setattr(bridge, "_get_page", lambda: FakePage())
+    monkeypatch.setattr(remote_app.BrowserBridge, "_prompt_box", staticmethod(lambda _page: FakePrompt()))
+    variants = [
+        {"src": "data:image/png;base64,b25l", "alt": "Вариант 1", "width": 240, "height": 180},
+        {"src": "data:image/png;base64,dHdv", "alt": "Вариант 2", "width": 240, "height": 180},
+    ]
+    monkeypatch.setattr(
+        remote_app.BrowserBridge,
+        "_extract_response",
+        staticmethod(lambda *_args: {
+            "answer": "Вот сгенерированное изображение.",
+            "links": [],
+            "images": variants,
+            "busy": False,
+            "mediaPending": False,
+        }),
+    )
+    monkeypatch.setattr(
+        remote_app.BrowserBridge,
+        "_download_generated_image",
+        staticmethod(lambda *_args: None),
+    )
+
+    result = bridge._send_prompt_worker("Нарисуй воробья")
+    assert result["images"] == variants
+
 
 def test_generated_image_is_returned_from_download_button(monkeypatch):
     class FakePage:
