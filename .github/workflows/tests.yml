@@ -26,7 +26,7 @@ jobs:
       - name: Install project, test, and freezer dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]" pyinstaller
+          python -m pip install -e ".[dev,legacy]" pyinstaller
 
       - name: Set up Node.js
         uses: actions/setup-node@v4

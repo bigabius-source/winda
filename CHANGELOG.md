@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased — Winda LAN bridge
+
+- Replaced the Windows app entry point with a lightweight LAN chat bridge to Google AI Mode.
+- Added PIN-protected mobile-friendly web UI, served on all LAN interfaces at port 8765.
+- Added Playwright CDP integration that attaches to an already-running Chrome session; it does not launch a second browser.
+- Reduced the Windows runtime bundle to FastAPI, Uvicorn, Playwright, and Pydantic. Legacy LoCAL2 dependencies remain available through the optional `legacy` extra for the existing source/test suite.
+- Chrome must expose a local CDP endpoint (default `http://127.0.0.1:9222`); this is an explicit prerequisite, not silently worked around.
+
 All notable public changes to LoCAL2 are documented in this file.
 
 ## 0.3.11 — 2026-12-29

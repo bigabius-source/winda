@@ -1,0 +1,248 @@
+"""Minimal LAN chat bridge for Google AI Mode running in an existing Chrome."""
+
+from __future__ import annotations
+
+import hmac
+import json
+import os
+import secrets
+import socket
+import threading
+import time
+from pathlib import Path
+from typing import Any
+
+from fastapi import FastAPI, Header, HTTPException
+from fastapi.responses import HTMLResponse
+from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
+
+DATA_DIR = Path.home() / ".local2"
+ACCESS_FILE = DATA_DIR / "remote_access.json"
+DEFAULT_CDP_URL = "http://127.0.0.1:9222"
+AI_MODE_URL = "https://www.google.com/ai"
+PORT = 8765
+
+
+def _load_or_create_pin() -> str:
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        payload = json.loads(ACCESS_FILE.read_text(encoding="utf-8"))
+        pin = str(payload.get("pin", ""))
+        if len(pin) == 8 and pin.isdigit():
+            return pin
+    except (OSError, ValueError, TypeError):
+        pass
+    pin = f"{secrets.randbelow(100_000_000):08d}"
+    temporary = ACCESS_FILE.with_suffix(".tmp")
+    temporary.write_text(json.dumps({"pin": pin}, indent=2) + "\n", encoding="utf-8")
+    os.replace(temporary, ACCESS_FILE)
+    try:
+        os.chmod(ACCESS_FILE, 0o600)
+    except OSError:
+        pass
+    return pin
+
+
+class ChatRequest(BaseModel):
+    prompt: str = Field(min_length=1, max_length=12000)
+
+
+class BrowserBridge:
+    """Serialize Google AI Mode requests through an existing CDP-enabled Chrome."""
+
+    def __init__(self, cdp_url: str = DEFAULT_CDP_URL) -> None:
+        self.cdp_url = cdp_url
+        self._lock = threading.Lock()
+
+    @staticmethod
+    def _prompt_box(page):
+        candidates = (
+            'textarea',
+            '[contenteditable="true"][role="textbox"]',
+            '[contenteditable="true"]',
+            'input[type="text"]',
+        )
+        for selector in candidates:
+            locator = page.locator(selector)
+            for index in range(min(locator.count(), 8)):
+                item = locator.nth(index)
+                try:
+                    if item.is_visible() and item.is_enabled():
+                        return item
+                except Exception:
+                    continue
+        raise RuntimeError(
+            "Поле ввода Google AI Mode не найдено. Проверьте, что страница "
+            "Google AI Mode открылась и аккаунт имеет к ней доступ."
+        )
+
+    def send_prompt(self, prompt: str) -> dict[str, Any]:
+        if not self._lock.acquire(timeout=5):
+            raise RuntimeError("Предыдущий запрос ещё выполняется. Попробуйте позже.")
+        try:
+            from playwright.sync_api import sync_playwright, TimeoutError as PlaywrightTimeoutError
+
+            with sync_playwright() as playwright:
+                try:
+                    browser = playwright.chromium.connect_over_cdp(self.cdp_url, timeout=5000)
+                except Exception as exc:
+                    raise RuntimeError(
+                        "Chrome не подключён. Включите Remote debugging в "
+                        "chrome://inspect/#remote-debugging. Winda не запускает "
+                        "второй браузер и не получает доступ к обычному Chrome без CDP."
+                    ) from exc
+                if not browser.contexts:
+                    raise RuntimeError("CDP подключён, но Chrome не предоставил профиль.")
+                context = browser.contexts[0]
+                page = next(
+                    (p for p in context.pages if "google." in p.url and "/ai" in p.url),
+                    None,
+                )
+                if page is None:
+                    page = next((p for p in context.pages if p.url.startswith("https://www.google.")), None)
+                if page is None:
+                    page = context.new_page()
+                if "/ai" not in page.url:
+                    page.goto(AI_MODE_URL, wait_until="domcontentloaded", timeout=30000)
+                page.bring_to_front()
+                box = self._prompt_box(page)
+                try:
+                    before = page.locator("main").inner_text(timeout=5000)
+                except Exception:
+                    before = page.locator("body").inner_text(timeout=5000)
+                box.fill(prompt)
+                box.press("Enter")
+                deadline = time.monotonic() + 150
+                last_text = ""
+                stable_since = None
+                answer = ""
+                while time.monotonic() < deadline:
+                    time.sleep(1)
+                    try:
+                        main = page.locator("main")
+                        current = main.inner_text(timeout=2500) if main.count() else page.locator("body").inner_text(timeout=2500)
+                    except PlaywrightTimeoutError:
+                        continue
+                    if current and current != before and len(current) > len(prompt) + 30:
+                        if current == last_text:
+                            stable_since = stable_since or time.monotonic()
+                            if time.monotonic() - stable_since >= 3:
+                                answer = current
+                                break
+                        else:
+                            last_text = current
+                            stable_since = None
+                if not answer:
+                    answer = last_text
+                if not answer:
+                    raise RuntimeError(
+                        "Google AI Mode не вернул текст за отведённое время. "
+                        "Проверьте вкладку Chrome: возможно, требуется CAPTCHA, вход "
+                        "в аккаунт или подтверждение доступа."
+                    )
+                images = []
+                for image in page.locator("main img").all():
+                    try:
+                        src = image.get_attribute("src") or ""
+                        if src.startswith(("https://", "http://")):
+                            images.append({"src": src, "alt": image.get_attribute("alt") or ""})
+                    except Exception:
+                        continue
+                return {"answer": answer, "images": images[:20], "url": page.url}
+        finally:
+            self._lock.release()
+
+
+PIN = _load_or_create_pin()
+CDP_URL = os.environ.get("WINDA_CDP_URL", DEFAULT_CDP_URL)
+bridge = BrowserBridge(CDP_URL)
+app = FastAPI(title="Winda LAN Bridge", docs_url=None, redoc_url=None)
+
+
+def _authorize(pin: str | None) -> None:
+    if not pin or not hmac.compare_digest(pin, PIN):
+        raise HTTPException(status_code=401, detail="Неверный PIN")
+
+
+@app.get("/", response_class=HTMLResponse)
+async def index() -> str:
+    return _PAGE
+
+
+@app.post("/api/login")
+async def login(payload: dict[str, str]) -> dict[str, bool]:
+    if not hmac.compare_digest(str(payload.get("pin", "")), PIN):
+        raise HTTPException(status_code=401, detail="Неверный PIN")
+    return {"ok": True}
+
+
+@app.get("/api/status")
+async def status(x_winda_pin: str | None = Header(default=None)) -> dict[str, Any]:
+    _authorize(x_winda_pin)
+    return {"service": "online", "cdp_url": CDP_URL, "browser": "connection checked on send"}
+
+
+@app.post("/api/chat")
+async def chat(
+    payload: ChatRequest,
+    x_winda_pin: str | None = Header(default=None),
+) -> dict[str, Any]:
+    _authorize(x_winda_pin)
+    try:
+        return await run_in_threadpool(bridge.send_prompt, payload.prompt.strip())
+    except RuntimeError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+
+
+_PAGE = r"""<!doctype html>
+<html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#111827"><title>Winda</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#111827;color:#e5e7eb;font:16px system-ui,sans-serif}
+main{max-width:850px;margin:auto;min-height:100dvh;display:flex;flex-direction:column;padding:18px}
+header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #374151;padding:8px 0 16px}
+h1{font-size:22px;margin:0}.muted{color:#9ca3af;font-size:13px}
+#messages{flex:1;padding:22px 0;display:flex;flex-direction:column;gap:16px}
+.msg{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;padding:14px 16px;border-radius:14px;max-width:100%}
+.user{align-self:flex-end;background:#263449;max-width:90%}.assistant{background:#1f2937}
+form{display:flex;gap:10px;padding:12px 0 8px}textarea{flex:1;resize:vertical;min-height:54px;max-height:180px;border:1px solid #4b5563;border-radius:12px;background:#1f2937;color:#fff;padding:14px;font:inherit}
+button{border:0;border-radius:12px;background:#2563eb;color:white;padding:0 20px;font:inherit;font-weight:600;cursor:pointer}
+button:disabled{opacity:.5}#login{margin:auto;max-width:360px;width:100%;display:flex;flex-direction:column;gap:12px}input{padding:14px;border-radius:10px;border:1px solid #4b5563;background:#1f2937;color:white;font-size:18px;letter-spacing:4px}
+#error{color:#fca5a5;white-space:pre-wrap}.images{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.images img{max-width:180px;max-height:180px;object-fit:contain;border-radius:8px}
+@media(max-width:560px){main{padding:12px}form{position:sticky;bottom:0;background:#111827}button{padding:0 14px}}
+</style></head><body><main>
+<header><h1>Winda</h1><span class="muted" id="state">LAN · Google AI Mode</span></header>
+<section id="login"><p>Введите PIN доступа Winda</p><input id="pin" type="password" inputmode="numeric" maxlength="8" placeholder="8 цифр"><button id="loginBtn">Подключиться</button><div id="error"></div></section>
+<section id="chat" hidden><div id="messages"><p class="muted">Напишите сообщение — запрос будет отправлен в Google AI Mode на компьютере.</p></div>
+<form id="form"><textarea id="prompt" placeholder="Спросите что-нибудь…" required></textarea><button id="send">Отправить</button></form><div id="error2"></div></section>
+</main><script>
+const $=id=>document.getElementById(id);let pin=sessionStorage.getItem("winda-pin")||"";
+function showChat(){ $("login").hidden=true;$("chat").hidden=false; }
+if(pin)showChat();
+$("loginBtn").onclick=async()=>{try{let r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pin:$("pin").value})});if(!r.ok)throw Error("Неверный PIN");pin=$("pin").value;sessionStorage.setItem("winda-pin",pin);showChat();}catch(e){$("error").textContent=e.message}};
+$("form").onsubmit=async e=>{e.preventDefault();let q=$("prompt").value.trim();if(!q)return;let b=$("send");b.disabled=true;$("error2").textContent="";let u=document.createElement("div");u.className="msg user";u.textContent=q;$("messages").append(u);$("prompt").value="";let a=document.createElement("div");a.className="msg assistant";a.textContent="Отправляю запрос в Google AI Mode…";$("messages").append(a);a.scrollIntoView({behavior:"smooth"});try{let r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json","X-Winda-Pin":pin},body:JSON.stringify({prompt:q})});let d=await r.json();if(!r.ok)throw Error(d.detail||"Ошибка запроса");a.textContent=d.answer||"Пустой ответ";if(d.images?.length){let wrap=document.createElement("div");wrap.className="images";for(let im of d.images){let el=document.createElement("img");el.src=im.src;el.alt=im.alt;wrap.append(el)}a.append(wrap)}}catch(err){a.textContent="Ошибка: "+err.message;if(String(err.message).includes("PIN")){sessionStorage.removeItem("winda-pin");$("chat").hidden=true;$("login").hidden=false}}finally{b.disabled=false;a.scrollIntoView({behavior:"smooth"})}};
+$("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("form").requestSubmit()}});
+</script></body></html>"""
+
+
+def main() -> int:
+    import argparse
+    import uvicorn
+
+    parser = argparse.ArgumentParser(description="Winda LAN Google AI Mode bridge")
+    parser.add_argument("--host", default="0.0.0.0")
+    parser.add_argument("--port", type=int, default=PORT)
+    parser.add_argument("--cdp-url", default=CDP_URL)
+    args = parser.parse_args()
+    bridge.cdp_url = args.cdp_url
+    print(f"[Winda] LAN chat: http://0.0.0.0:{args.port}")
+    print(f"[Winda] Access PIN: {PIN}")
+    print(f"[Winda] Chrome CDP endpoint: {args.cdp_url}")
+    print("[Winda] Chrome must have Remote debugging enabled; no second browser is started.")
+    uvicorn.run(app, host=args.host, port=args.port, log_level="info")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
