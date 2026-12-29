@@ -343,7 +343,7 @@ class BrowserBridge:
                   for (let depth = 0; scope && depth < 12; depth++, scope = scope.parentElement) {
                     const text = scope.innerText || '';
                     const promptIndex = text.lastIndexOf(prompt);
-                    const imageIndex = text.indexOf('Вот сгенерированное изображение');
+                    const imageIndex = text.lastIndexOf('Вот сгенерированное изображение');
                     if (promptIndex >= 0 && imageIndex > promptIndex) return true;
                   }
                   return false;
