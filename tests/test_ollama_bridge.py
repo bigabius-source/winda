@@ -19,6 +19,24 @@ class FakeResponse:
         return self.payload
 
 
+class FakeStreamResponse:
+    def __init__(self, chunks):
+        self.chunks = chunks
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_args):
+        return None
+
+    def raise_for_status(self):
+        return None
+
+    def iter_lines(self):
+        for chunk in self.chunks:
+            yield json.dumps(chunk, ensure_ascii=False)
+
+
 class FakeClient:
     def __init__(self, payloads):
         self.payloads = list(payloads)
@@ -30,6 +48,11 @@ class FakeClient:
         if isinstance(payload, Exception):
             raise payload
         return FakeResponse(payload)
+
+    def stream(self, method, url, json):
+        self.calls.append((url, json))
+        assert method == "POST"
+        return FakeStreamResponse(self.payloads.pop(0))
 
     def close(self):
         return None
@@ -175,3 +198,44 @@ def test_system_prompt_requires_google_tool_for_image_generation():
 
     assert "обязательно вызови" in SYSTEM_PROMPT
     assert "генерации изображений" in GOOGLE_TOOL["function"]["description"]
+
+
+def test_gemma_final_answer_streams_to_event_callback():
+    client = FakeClient([[
+        {"message": {"role": "assistant", "content": "Ответ "}, "done": False},
+        {"message": {"role": "assistant", "content": "потоком."}, "done": True},
+    ]])
+    events = []
+    agent = OllamaBridge(FakeBrowser(), client=client)
+
+    result = agent.process("Привет", on_event=events.append)
+
+    assert result["answer"] == "Ответ потоком."
+    assert client.calls[0][1]["stream"] is True
+    assert "".join(event["content"] for event in events if event["type"] == "delta") == result["answer"]
+    assert events[0]["type"] == "status"
+
+
+def test_streamed_tool_call_resets_preamble_and_streams_gemma_final():
+    client = FakeClient([
+        [
+            {"message": {"role": "assistant", "content": "Сейчас поищу."}, "done": False},
+            {"message": {"role": "assistant", "content": "", "tool_calls": [{
+                "function": {"name": "google_ai_search", "arguments": {"query": "Проверить"}}
+            }]}, "done": True},
+        ],
+        [{"message": {"role": "assistant", "content": "Очищенный ответ."}, "done": True}],
+    ])
+    events = []
+    browser = FakeBrowser()
+    agent = OllamaBridge(browser, client=client)
+
+    result = agent.process("Найди данные", on_event=events.append)
+
+    assert result["answer"] == "Очищенный ответ."
+    assert browser.queries == ["Проверить"]
+    assert any(event["type"] == "reset" for event in events)
+    assert any(event.get("message") == "Google AI Mode выполняет запрос…" for event in events)
+    assert "Очищенный ответ." == "".join(
+        event["content"] for event in events if event["type"] == "delta"
+    ).replace("Сейчас поищу.", "")
