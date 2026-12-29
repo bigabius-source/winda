@@ -1,5 +1,6 @@
 #define AppName "Winda"
-#ifndef AppVersion
+#define AppVersion GetEnv("LOCAL2_BUILD_VERSION")
+#if AppVersion == ""
   #define AppVersion "0.3.8"
 #endif
 
