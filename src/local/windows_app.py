@@ -12,7 +12,7 @@ def _ensure_first_run_config() -> None:
     )
     if missing_defaults:
         print("[Winda] Initializing user configuration without overwriting existing files.")
-        _cmd_setup(config_only=True)
+        _cmd_setup(config_only=True, launcher_name="Winda")
         print("[Winda] Install/start Ollama and pull the models listed in the Windows guide.")
 
 
