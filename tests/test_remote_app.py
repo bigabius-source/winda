@@ -65,6 +65,9 @@ def test_chat_page_renders_links_and_images_as_separate_media():
     assert 'd.links?.length' in remote_app._PAGE
     assert 'link.href=item.url' in remote_app._PAGE
     assert 'd.images?.length' in remote_app._PAGE
+    assert '.images img{display:block;width:auto;height:auto;max-width:100%;max-height:none' in remote_app._PAGE
+    assert remote_app._PAGE.index('if(d.images?.length)') < remote_app._PAGE.index('if(d.links?.length)')
+    assert 'd.linksTitle||"Ссылки"' in remote_app._PAGE
 
 
 def test_chat_page_shows_animated_thinking_indicator():
@@ -99,6 +102,8 @@ def test_response_extractor_collects_answer_links_and_images():
     assert 'let skipSourceLines = 0' in source
     assert 'skipSourceLines = 2' in source
     assert 'answerText.includes(x.title)' in source
+    assert 'const displayAnswer = expectsGeneratedImage' in source
+    assert 'Другие варианты и стили изображения' in source
     assert 'lines.splice(i - 1, end - i + 3, merged)' in source
     assert '!/(^|\\\\.)google\\\\./i.test(new URL(x.url).hostname)' in source
     assert 'Экспортировать в Таблицы' in source
