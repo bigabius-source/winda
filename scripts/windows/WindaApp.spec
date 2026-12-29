@@ -1,4 +1,4 @@
-# PyInstaller onedir bundle for the complete Winda runtime.
+# Lean Windows bundle for the Winda LAN bridge.
 # Build from the repository root: pyinstaller --clean --noconfirm scripts/windows/WindaApp.spec
 import sys
 from pathlib import Path
@@ -11,25 +11,7 @@ datas = []
 binaries = []
 hiddenimports = []
 
-for package in (
-    "local",
-    "chromadb",
-    "onnxruntime",
-    "ollama",
-    "playwright",
-    "PySide6",
-    "zmq",
-    "pydantic",
-    "fastapi",
-    "uvicorn",
-    "websockets",
-    "httpx",
-    "yaml",
-    "bs4",
-    "pypdf",
-    "ddgs",
-    "multipart",
-):
+for package in ("fastapi", "uvicorn", "playwright", "pydantic"):
     package_datas, package_binaries, package_hiddenimports = collect_all(package)
     datas += package_datas
     binaries += package_binaries
@@ -44,7 +26,7 @@ a = Analysis(
     hookspath=[],
     hooksconfig={},
     runtime_hooks=[],
-    excludes=["tkinter", "matplotlib"],
+    excludes=["tkinter", "matplotlib", "ollama", "chromadb", "PySide6", "zmq"],
     noarchive=False,
     optimize=1,
 )
