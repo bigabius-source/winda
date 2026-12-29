@@ -1,10 +1,12 @@
 """Tests for the standard-library Windows updater bootstrapper."""
 import hashlib
+import io
 import json
 import zipfile
 
 import pytest
 
+from scripts.windows import launcher
 from scripts.windows.launcher import (
     _read_active,
     _safe_extract,
@@ -65,3 +67,30 @@ def test_safe_extract_rejects_path_traversal(tmp_path):
     destination.mkdir()
     with pytest.raises(RuntimeError, match="Unsafe path"):
         _safe_extract(archive, destination)
+
+
+def test_update_download_is_verified_and_activated(tmp_path, monkeypatch):
+    archive_buffer = io.BytesIO()
+    with zipfile.ZipFile(archive_buffer, "w") as bundle:
+        bundle.writestr("WindaApp.exe", "new-app")
+    archive_bytes = archive_buffer.getvalue()
+    digest = hashlib.sha256(archive_bytes).hexdigest()
+
+    responses = {
+        "https://example.test/package": archive_bytes,
+        "https://example.test/checksum": f"{digest}  Winda-win-x64.zip".encode(),
+    }
+    monkeypatch.setattr(launcher, "_request", lambda url, timeout=20: responses[url])
+    release = {
+        "tag_name": "v0.3.9",
+        "assets": [
+            {"name": "Winda-win-x64.zip", "browser_download_url": "https://example.test/package"},
+            {"name": "Winda-win-x64.zip.sha256", "browser_download_url": "https://example.test/checksum"},
+        ],
+    }
+
+    installed = launcher._install_update(tmp_path, release)
+
+    assert installed == "v0.3.9"
+    assert (tmp_path / "versions" / "v0.3.9" / "WindaApp.exe").read_text() == "new-app"
+    assert _read_active(tmp_path) == "v0.3.9"
