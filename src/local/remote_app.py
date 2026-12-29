@@ -166,9 +166,18 @@ class BrowserBridge:
                 return {answer: '', links: [], images: [], busy: false, mediaPending: false};
               }
               const rootFallback = container === root;
-              const clone = container.cloneNode(true);
-              clone.querySelectorAll('button, nav, header, footer, form, [role="navigation"], [role="toolbar"], [aria-hidden="true"]').forEach(el => el.remove());
-              const lines = (clone.innerText || '').split('\\n').map(x => x.trim()).filter(Boolean);
+              // Read from the live DOM: innerText on a detached clone can collapse
+              // block boundaries into textContent, so the response marker is no longer
+              // at the start of a line and the extractor returns an empty answer.
+              const ignoredLines = new Set();
+              for (const el of container.querySelectorAll('button, nav, header, footer, form, [role="navigation"], [role="toolbar"], [aria-hidden="true"]')) {
+                for (const line of (el.innerText || '').split('\\n')) {
+                  const value = line.trim();
+                  if (value) ignoredLines.add(value);
+                }
+              }
+              const lines = (container.innerText || '').split('\\n')
+                .map(x => x.trim()).filter(x => x && !ignoredLines.has(x));
               // Rejoin text split by Google accessibility selection markers.
               for (let i = 1; i < lines.length; i++) {
                 if (lines[i] !== '[Начало выделения]') continue;
