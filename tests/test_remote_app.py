@@ -1,6 +1,7 @@
 """Tests for the lightweight Windows LAN bridge."""
 import inspect
 import json
+from pathlib import Path
 
 import pytest
 from fastapi import HTTPException
@@ -110,9 +111,13 @@ def test_response_extractor_collects_answer_links_and_images():
     assert 'Browser.setDownloadBehavior' in downloader_source
     assert 'Browser.downloadWillBegin' in downloader_source
     assert 'Browser.downloadProgress' in downloader_source
+    assert 'page.wait_for_timeout(min(50, remaining_ms))' in downloader_source
+    assert 'threading.Event' not in downloader_source
     assert '"behavior": "allowAndName"' in downloader_source
     assert '"behavior": "default"' in downloader_source
     assert 'text.lastIndexOf(prompt)' in downloader_source
+    assert 'label.compareDocumentPosition(button)' in downloader_source
+    assert 'Node.DOCUMENT_POSITION_FOLLOWING' in downloader_source
     assert 'Вот сгенерированное изображение' in downloader_source
     assert 'button.click(timeout=max(1, int((deadline - time.monotonic()) * 1000)))' in downloader_source
     assert 'download_dir / guid' in downloader_source

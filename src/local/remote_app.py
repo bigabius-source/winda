@@ -12,7 +12,6 @@ import secrets
 import shutil
 import socket
 import tempfile
-import threading
 import time
 from pathlib import Path
 from contextlib import asynccontextmanager
@@ -337,21 +336,28 @@ class BrowserBridge:
         cdp = None
         download_dir = None
         state: dict[str, Any] = {}
-        started = threading.Event()
-        completed = threading.Event()
         try:
             belongs_to_prompt = page.evaluate(
                 """({prompt}) => {
                   const buttons = [...document.querySelectorAll(
                     'button[aria-label="Скачать это изображение, сгенерированное ИИ"]'
                   )];
-                  if (!buttons.length) return false;
+                  const labels = [...document.querySelectorAll('*')].filter(el =>
+                    /^Вот сгенерированное изображение\\.?$/i.test((el.innerText || '').trim())
+                  );
+                  const button = buttons.at(-1);
+                  const label = labels.at(-1);
+                  if (!button || !label) return false;
                   // The prompt and its generated answer are not guaranteed to share a
-                  // nearby ancestor. Compare their order in the complete rendered page.
+                  // nearby ancestor. Compare page order and ensure the button follows
+                  // the newest image marker, rather than re-downloading an older image.
                   const text = document.body?.innerText || '';
                   const promptIndex = text.lastIndexOf(prompt);
                   const imageIndex = text.lastIndexOf('Вот сгенерированное изображение');
-                  return promptIndex >= 0 && imageIndex > promptIndex;
+                  const buttonFollowsImage = !!(
+                    label.compareDocumentPosition(button) & Node.DOCUMENT_POSITION_FOLLOWING
+                  );
+                  return promptIndex >= 0 && imageIndex > promptIndex && buttonFollowsImage;
                 }""",
                 {"prompt": prompt},
             )
@@ -373,13 +379,10 @@ class BrowserBridge:
             def on_download_will_begin(event: dict[str, Any]) -> None:
                 if event.get("frameId") == frame_id:
                     state.update(event)
-                    started.set()
 
             def on_download_progress(event: dict[str, Any]) -> None:
                 if event.get("guid") == state.get("guid"):
                     state.update(event)
-                    if event.get("state") in {"completed", "canceled"}:
-                        completed.set()
 
             cdp.on("Browser.downloadWillBegin", on_download_will_begin)
             cdp.on("Browser.downloadProgress", on_download_progress)
@@ -397,11 +400,15 @@ class BrowserBridge:
 
             deadline = time.monotonic() + max(1, timeout_ms) / 1000
             button.click(timeout=max(1, int((deadline - time.monotonic()) * 1000)))
-            remaining = max(0.0, deadline - time.monotonic())
-            if not started.wait(remaining):
-                return None
-            remaining = max(0.0, deadline - time.monotonic())
-            if not completed.wait(remaining):
+            # Keep the Playwright sync event loop pumping while CDP events arrive.
+            # Blocking waits would prevent its callbacks from running.
+            while (
+                time.monotonic() < deadline
+                and state.get("state") not in {"completed", "canceled"}
+            ):
+                remaining_ms = max(1, int((deadline - time.monotonic()) * 1000))
+                page.wait_for_timeout(min(50, remaining_ms))
+            if not state.get("guid") or state.get("state") not in {"completed", "canceled"}:
                 return None
             if state.get("state") != "completed":
                 raise RuntimeError("Chrome отменил скачивание изображения.")
