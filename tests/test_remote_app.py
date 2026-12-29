@@ -76,6 +76,10 @@ def test_response_extractor_collects_answer_links_and_images():
     assert r".split('\\n')" in source
     assert r"cleaned.join('\\n')" in source
     assert 'mediaPending' in source
+    assert 'async (prompt) => {' in source
+    assert 'let mediaScope = container' in source
+    assert 'common.contains(download)' in source
+    assert 'new URL(src).origin !== location.origin' in source
     assert "Fail closed: never fall back to the whole document" in source
     assert "|| root" not in source
     assert 'image_wait_seconds = 75' in inspect.getsource(remote_app.BrowserBridge._send_prompt_worker)
