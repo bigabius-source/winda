@@ -163,7 +163,7 @@ def test_previous_user_and_assistant_turns_are_passed_to_gemma_safely():
 
     messages = client.calls[0][1]["messages"]
     assert messages[0]["role"] == "system"
-    assert [item["role"] for item in messages[1:]] == ["user", "assistant", "user"]
+    assert [item["role"] for item in messages[1:]] == ["user", "assistant", "user", "user"]
     assert messages[1]["content"] == "Мы обсуждали проект Winda."
     assert messages[2]["content"] == "Да, обсуждали интеграцию Gemma."
     assert len(messages[3]["content"]) == 8000
