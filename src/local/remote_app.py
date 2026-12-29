@@ -163,12 +163,22 @@ class BrowserBridge:
               const clone = container.cloneNode(true);
               clone.querySelectorAll('button, nav, header, footer, form, [role="navigation"], [role="toolbar"], [aria-hidden="true"]').forEach(el => el.remove());
               const lines = (clone.innerText || '').split('\\n').map(x => x.trim()).filter(Boolean);
+              // Rejoin text split by Google accessibility selection markers.
+              for (let i = 1; i < lines.length; i++) {
+                if (lines[i] !== '[Начало выделения]') continue;
+                const end = lines.indexOf('[Конец выделения]', i + 1);
+                if (end <= i) continue;
+                const merged = (lines[i - 1] || '') + lines.slice(i + 1, end).join('') + (lines[end + 1] || '');
+                lines.splice(i - 1, end - i + 3, merged);
+                i = Math.max(0, i - 2);
+              }
               // Google also builds navigation and controls from generic DIVs. Start after
               // the explicit AI response marker instead of enumerating every page label.
               const markerLineIndex = lines.findIndex(line =>
                 /^(?:Ответ в режиме ИИ, исходный запрос|AI Mode response|AI Overview)/i.test(line)
               );
-              // Without the marker, return nothing rather than leaking the surrounding page.\n              const responseLines = markerLineIndex >= 0 ? lines.slice(markerLineIndex + 1) : [];
+              // Without the marker, return nothing rather than leaking the surrounding page.
+              const responseLines = markerLineIndex >= 0 ? lines.slice(markerLineIndex + 1) : [];
               const sourceLabels = new Set([...container.querySelectorAll('a[href]')].map(a =>
                 (a.innerText || a.getAttribute('aria-label') || '').trim()
               ).filter(label => label.length > 8));
@@ -187,9 +197,11 @@ class BrowserBridge:
                   skipSourceDescription = false;
                   continue;
                 }
-                if (/^\\[(?:Начало|Конец) выделения\\]$/i.test(line)) continue;\n                if (line === prompt || line.includes('Чат в режиме ИИ:')) continue;
+                if (/^\\[(?:Начало|Конец) выделения\\]$/i.test(line)) continue;
+                if (line === prompt || line.includes('Чат в режиме ИИ:')) continue;
                 if (/^(?:Ответ в режиме ИИ, исходный запрос|AI Mode response|AI Overview|Перейти к предыдущему запросу|Ответ от режима ИИ готов\\.?|Справка по использованию специальных возможностей)$/i.test(line)) continue;
                 if (/^(?:Экспортировать в Таблицы|Экспорт в Google Таблицы…?|Таблица создана\\.?|Открыть Таблицы|Показать все|Свернуть|Общее|0 файлов)$/i.test(line)) continue;
+                if (/^(?:Скопировано|Не удалось скопировать|Не удалось перенести таблицу|Повторите попытку позже|Копировать|Поделиться|Хороший ответ|Плохой ответ|Об этом ответе|Спасибо, что сообщили нам)/i.test(line)) continue;
                 if (/^В этом ответе используются данные, предоставленные сервисом/i.test(line)) continue;
                 if (cleaned[cleaned.length - 1] !== line) cleaned.push(line);
               }
@@ -197,8 +209,8 @@ class BrowserBridge:
               const links = [...container.querySelectorAll('a[href]')].map(a => ({
                 title: (a.innerText || a.getAttribute('aria-label') || '').trim(),
                 url: a.href
-              })).filter(x => x.title && answerText.includes(x.title) &&
-                /^https?:\\/\\//i.test(x.url) && !/google\\.(?:com|[a-z]{2,3})$/i.test(new URL(x.url).hostname));
+              })).filter(x => x.title && /^https?:\\/\\//i.test(x.url) &&
+                !/(^|\\.)google\\./i.test(new URL(x.url).hostname))
               const expectsGeneratedImage = /\b(?:draw|paint)\b|\b(?:generate|create)\b.{0,30}\b(?:image|picture|illustration)\b|нарисуй|изобрази|сгенерируй|создай.{0,24}(?:картин|изображен)/i.test(prompt);
               let mediaScope = container;
               if (expectsGeneratedImage) {
