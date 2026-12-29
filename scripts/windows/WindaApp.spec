@@ -35,8 +35,8 @@ for package in (
     hiddenimports += package_hiddenimports
 
 a = Analysis(
-    ["src/local/windows_app.py"],
-    pathex=["src"],
+    [str(Path.cwd() / "src" / "local" / "windows_app.py")],
+    pathex=[str(Path.cwd() / "src")],
     binaries=binaries,
     datas=datas,
     hiddenimports=hiddenimports,
