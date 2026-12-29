@@ -200,7 +200,7 @@ class BrowserBridge:
                 const source = el.getAttribute('src') || el.getAttribute('data-src') || el.currentSrc || '';
                 const hasUsableSource = /^(?:https?:\\/\\/|blob:|data:image\\/)/i.test(source) &&
                   (!/^https?:\\/\\//i.test(source) || new URL(source).origin !== location.origin);
-                return (el.tagName === 'IMG' && hasUsableSource && (!el.complete || !el.naturalWidth)) ||
+                return (el.tagName === 'IMG' && hasUsableSource && !el.complete) ||
                   el.getAttribute('aria-busy') === 'true';
               }) || [...(mediaScope || container).querySelectorAll('[aria-busy="true"], [role="progressbar"]')].length > 0;
               const images = await Promise.all(imageNodes.map(async el => {

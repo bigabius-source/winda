@@ -81,7 +81,7 @@ def test_response_extractor_collects_answer_links_and_images():
     assert 'common.contains(download)' in source
     assert 'new URL(src).origin !== location.origin' in source
     assert 'const hasUsableSource' in source
-    assert 'hasUsableSource && (!el.complete || !el.naturalWidth)' in source
+    assert 'hasUsableSource && !el.complete' in source
     assert 'let src = /^(?:https?:\\\\/\\\\/|blob:|data:image\\\\/)/i.test(rawSrc) ? rawSrc : \'\'' in source
     assert "Fail closed: never fall back to the whole document" in source
     assert "|| root" not in source
