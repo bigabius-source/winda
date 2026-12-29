@@ -470,7 +470,7 @@ class BrowserBridge:
         box.fill(prompt)
         box.press("Enter")
         image_prompt = self._expects_generated_image(prompt)
-        deadline = time.monotonic() + (15 if image_prompt else 180)
+        deadline = time.monotonic() + (20 if image_prompt else 180)
         last_snapshot = ""
         stable_since = None
         result: dict[str, Any] = {"answer": "", "links": [], "images": []}
@@ -515,7 +515,7 @@ class BrowserBridge:
             break
         if image_prompt and not result.get("images"):
             raise RuntimeError(
-                "Google AI Mode не успел подготовить и скачать изображение за 15 секунд. "
+                "Google AI Mode не успел подготовить и скачать изображение за 20 секунд. "
                 "Проверьте вкладку Chrome и повторите запрос."
             )
         if not result.get("answer") and not result.get("images"):
@@ -629,7 +629,7 @@ const $=id=>document.getElementById(id);let pin=sessionStorage.getItem("winda-pi
 function showChat(){ $("login").hidden=true;$("chat").hidden=false; }
 if(pin)showChat();
 $("loginBtn").onclick=async()=>{try{let r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pin:$("pin").value})});if(!r.ok)throw Error("Неверный PIN");pin=$("pin").value;sessionStorage.setItem("winda-pin",pin);showChat();}catch(e){$("error").textContent=e.message}};
-$("form").onsubmit=async e=>{e.preventDefault();let q=$("prompt").value.trim();if(!q)return;let b=$("send");b.disabled=true;$("error2").textContent="";let u=document.createElement("div");u.className="msg user";u.textContent=q;$("messages").append(u);$("prompt").value="";let a=document.createElement("div");a.className="msg assistant";a.textContent="Отправляю запрос в Google AI Mode…";$("messages").append(a);a.scrollIntoView({behavior:"smooth"});try{let r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json","X-Winda-Pin":pin},body:JSON.stringify({prompt:q})});let d=await r.json();if(!r.ok)throw Error(d.detail||"Ошибка запроса");a.textContent=d.answer||"Пустой ответ";if(d.links?.length){let links=document.createElement("div");links.className="links";let heading=document.createElement("strong");heading.textContent="Ссылки";links.append(heading);for(let item of d.links){let link=document.createElement("a");link.href=item.url;link.target="_blank";link.rel="noopener noreferrer";link.textContent=item.title;links.append(link)}a.append(links)}if(d.images?.length){let wrap=document.createElement("div");wrap.className="images";for(let im of d.images){let el=document.createElement("img");el.src=im.src;el.alt=im.alt;wrap.append(el)}a.append(wrap)}}catch(err){a.textContent="Ошибка: "+err.message;if(String(err.message).includes("PIN")){sessionStorage.removeItem("winda-pin");$("chat").hidden=true;$("login").hidden=false}}finally{b.disabled=false;a.scrollIntoView({behavior:"smooth"})}};
+$("form").onsubmit=async e=>{e.preventDefault();let q=$("prompt").value.trim();if(!q)return;let b=$("send");b.disabled=true;$("error2").textContent="";let u=document.createElement("div");u.className="msg user";u.textContent=q;$("messages").append(u);$("prompt").value="";let a=document.createElement("div");a.className="msg assistant";a.textContent="Отправляю запрос в Google AI Mode…";$("messages").append(a);a.scrollIntoView({behavior:"smooth"});try{let r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json","X-Winda-Pin":pin},body:JSON.stringify({prompt:q})});let body=await r.text();let d;try{d=JSON.parse(body)}catch(_){throw Error("Сервер Winda вернул не JSON ("+r.status+"): "+body.slice(0,300))}if(!r.ok)throw Error(d.detail||"Ошибка запроса");a.textContent=d.answer||"Пустой ответ";if(d.links?.length){let links=document.createElement("div");links.className="links";let heading=document.createElement("strong");heading.textContent="Ссылки";links.append(heading);for(let item of d.links){let link=document.createElement("a");link.href=item.url;link.target="_blank";link.rel="noopener noreferrer";link.textContent=item.title;links.append(link)}a.append(links)}if(d.images?.length){let wrap=document.createElement("div");wrap.className="images";for(let im of d.images){let el=document.createElement("img");el.src=im.src;el.alt=im.alt;wrap.append(el)}a.append(wrap)}}catch(err){a.textContent="Ошибка: "+err.message;if(String(err.message).includes("PIN")){sessionStorage.removeItem("winda-pin");$("chat").hidden=true;$("login").hidden=false}}finally{b.disabled=false;a.scrollIntoView({behavior:"smooth"})}};
 $("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("form").requestSubmit()}});
 </script></body></html>"""
 
