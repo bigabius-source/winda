@@ -179,9 +179,10 @@ class BrowserBridge:
               );
               // Without the marker, return nothing rather than leaking the surrounding page.
               const responseLines = markerLineIndex >= 0 ? lines.slice(markerLineIndex + 1) : [];
-              const sourceLabels = new Set([...container.querySelectorAll('a[href]')].map(a =>
-                (a.innerText || a.getAttribute('aria-label') || '').trim()
-              ).filter(label => label.length > 8));
+              const sourceLabels = new Set([...container.querySelectorAll('a[href]')]
+                .filter(a => !/(^|\\.)google\\./i.test(new URL(a.href).hostname))
+                .map(a => (a.innerText || a.getAttribute('aria-label') || '').trim())
+                .filter(label => label.length > 8));
               const cleaned = [];
               let skipSourceDescription = false;
               for (const line of responseLines) {
