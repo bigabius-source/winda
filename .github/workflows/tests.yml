@@ -64,4 +64,6 @@ jobs:
           if (!(Test-Path "dist/launcher/Winda.exe")) { throw "Winda.exe launcher was not produced" }
           $static = Get-ChildItem "dist/app/WindaApp" -Recurse -Filter index.html
           if (!$static) { throw "Frontend index.html is missing from the frozen application" }
+          & "dist/app/WindaApp/WindaApp.exe" --help
+          if ($LASTEXITCODE -ne 0) { throw "Frozen Winda runtime smoke test failed" }
           Write-Host "Windows application and updater executables built successfully."
