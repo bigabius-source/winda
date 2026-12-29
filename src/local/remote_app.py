@@ -126,8 +126,10 @@ class BrowserBridge:
         """Extract the latest AI response and its media/links, not the Google page chrome."""
         return page.evaluate(
             """async (prompt) => {
-              const root = document.querySelector('main') || document.body;
+              let root = document.querySelector('main') || document.body;
               const marker = /(?:Ответ в режиме ИИ, исходный запрос|AI Mode response|AI Overview)/i;
+              // Google sometimes renders the AI answer outside the selected <main>.
+              if (!marker.test(root.innerText || '')) root = document.body;
               const busyText = /(?:обрабатывает ваш запрос|(?:изображение|картинк[ау])\\s+(?:генерируется|создаётся)|generating|thinking\.{0,3})/i;
               const nodes = [...root.querySelectorAll('*')].filter((el) => {
                 const text = (el.innerText || '').trim();
@@ -136,7 +138,7 @@ class BrowserBridge:
               let container = null;
               for (const node of nodes) {
                 let current = node;
-                for (let depth = 0; current && current !== root && depth < 9; depth++, current = current.parentElement) {
+                for (let depth = 0; current && current !== root && depth < 64; depth++, current = current.parentElement) {
                   const text = (current.innerText || '').trim();
                   if (text.length > prompt.length + 35 &&
                       current.querySelector('p, table, img, a, [role="img"]')) {
@@ -153,13 +155,17 @@ class BrowserBridge:
                   return text.length > prompt.length + 40 &&
                     text.length < 18000 &&
                     !text.includes('Чат в режиме ИИ') &&
-                    !marker.test(text);
+                    marker.test(text);
                 }) || null;
               }
-              // Fail closed: never fall back to the whole document, which includes page chrome.
-              if (!container || container === root) {
+              // If Google changes its nested response wrappers, use the page root only
+              // when it contains the explicit AI response marker. Text is then sliced at
+              // that marker; page chrome before it is never returned.
+              if (!container && marker.test(root.innerText || '')) container = root;
+              if (!container) {
                 return {answer: '', links: [], images: [], busy: false, mediaPending: false};
               }
+              const rootFallback = container === root;
               const clone = container.cloneNode(true);
               clone.querySelectorAll('button, nav, header, footer, form, [role="navigation"], [role="toolbar"], [aria-hidden="true"]').forEach(el => el.remove());
               const lines = (clone.innerText || '').split('\\n').map(x => x.trim()).filter(Boolean);
@@ -210,14 +216,14 @@ class BrowserBridge:
                 if (cleaned[cleaned.length - 1] !== line) cleaned.push(line);
               }
               const answerText = cleaned.join('\\n');
-              const links = [...container.querySelectorAll('a[href]')].map(a => ({
+              const links = (rootFallback ? [] : [...container.querySelectorAll('a[href]')]).map(a => ({
                 title: (a.innerText || a.getAttribute('aria-label') || '').trim(),
                 url: a.href
               })).filter(x => x.title && answerText.includes(x.title) &&
                 /^https?:\\/\\//i.test(x.url) &&
                 !/(^|\\.)google\\./i.test(new URL(x.url).hostname));
               const expectsGeneratedImage = /\b(?:draw|paint)\b|\b(?:generate|create)\b.{0,30}\b(?:image|picture|illustration)\b|нарисуй|изобрази|сгенерируй|создай.{0,24}(?:картин|изображен)/i.test(prompt);
-              let mediaScope = container;
+              let mediaScope = rootFallback ? null : container;
               if (expectsGeneratedImage) {
                 const label = [...container.querySelectorAll('*')].find(el =>
                   /^Вот сгенерированное изображение\.?$/i.test((el.innerText || '').trim())
@@ -237,13 +243,13 @@ class BrowserBridge:
                 }
                 return true;
               }) : [];
-              const mediaPending = imageNodes.some(el => {
+              const mediaPending = !!mediaScope && (imageNodes.some(el => {
                 const source = el.getAttribute('src') || el.getAttribute('data-src') || el.currentSrc || '';
                 const hasUsableSource = /^(?:https?:\\/\\/|blob:|data:image\\/)/i.test(source) &&
                   (!/^https?:\\/\\//i.test(source) || new URL(source).origin !== location.origin);
                 return (el.tagName === 'IMG' && hasUsableSource && !el.complete) ||
                   el.getAttribute('aria-busy') === 'true';
-              }) || [...(mediaScope || container).querySelectorAll('[aria-busy="true"], [role="progressbar"]')].length > 0;
+              }) || [...mediaScope.querySelectorAll('[aria-busy="true"], [role="progressbar"]')].length > 0);
               const images = await Promise.all(imageNodes.map(async el => {
                 const rawSrc = el.getAttribute('src') || '';
                 let src = /^(?:https?:\\/\\/|blob:|data:image\\/)/i.test(rawSrc) ? rawSrc : '';
