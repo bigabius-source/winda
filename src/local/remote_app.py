@@ -324,13 +324,33 @@ class BrowserBridge:
         )
 
     @staticmethod
-    def _download_generated_image(page, timeout_ms: int) -> dict[str, Any] | None:
-        """Click Google's dedicated generated-image download control and return its file."""
+    def _download_generated_image(
+        page, timeout_ms: int, prompt: str
+    ) -> dict[str, Any] | None:
+        """Click the download control belonging to this prompt and return its file."""
         button = page.locator(
             'button[aria-label="Скачать это изображение, сгенерированное ИИ"]'
         ).last
         try:
-            if not button.is_visible() or not button.is_enabled():
+            belongs_to_prompt = page.evaluate(
+                """({prompt}) => {
+                  const buttons = [...document.querySelectorAll(
+                    'button[aria-label="Скачать это изображение, сгенерированное ИИ"]'
+                  )];
+                  const button = buttons.at(-1);
+                  if (!button) return false;
+                  let scope = button;
+                  for (let depth = 0; scope && depth < 12; depth++, scope = scope.parentElement) {
+                    const text = scope.innerText || '';
+                    if (text.includes(prompt) && /Вот сгенерированное изображение/i.test(text)) {
+                      return true;
+                    }
+                  }
+                  return false;
+                }""",
+                {"prompt": prompt},
+            )
+            if not belongs_to_prompt or not button.is_visible() or not button.is_enabled():
                 return None
             with page.expect_download(timeout=max(1, timeout_ms)) as download_info:
                 button.click(timeout=max(1, timeout_ms))
@@ -381,7 +401,7 @@ class BrowserBridge:
             images = current.get("images") or []
             if image_prompt:
                 remaining_ms = max(1, int((deadline - time.monotonic()) * 1000))
-                downloaded = self._download_generated_image(page, remaining_ms)
+                downloaded = self._download_generated_image(page, remaining_ms, prompt)
                 if downloaded:
                     result = current
                     result["images"] = [downloaded]
