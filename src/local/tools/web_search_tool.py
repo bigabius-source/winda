@@ -19,6 +19,10 @@ from local.protocol.subjects import (
 from local.tools.base_tool import BaseTool
 
 logger = logging.getLogger(__name__)
+
+# Old per-user configs may still contain the former 300s CAPTCHA wait.
+# Keep the total browser intervention window bounded so fallback can run promptly.
+MAX_MANUAL_CAPTCHA_TIMEOUT = 120.0
 CONFIG_NAME = "web_search"
 
 
@@ -55,7 +59,7 @@ class WebSearchTool(BaseTool):
         self._ddgs_region = cfg.get("ddgs_region", "ru-ru")
         self._max_results = _positive_int(cfg.get("max_results", 5), 5)
         self._timeout = _positive_float(cfg.get("timeout", 30), 30.0)
-        self._captcha_timeout = _positive_float(cfg.get("manual_captcha_timeout", 120), 120.0)
+        self._captcha_timeout = min(_positive_float(cfg.get("manual_captcha_timeout", 120), 120.0), MAX_MANUAL_CAPTCHA_TIMEOUT)
         self._google_searches_per_query = _positive_int(cfg.get("google_searches_per_query", 1), 1)
         self._google_query_lock = Lock()
         self._google_queries_used: OrderedDict[str, int] = OrderedDict()
@@ -72,7 +76,7 @@ class WebSearchTool(BaseTool):
         self._ddgs_region = cfg.get("ddgs_region", self._ddgs_region)
         self._max_results = _positive_int(cfg.get("max_results", self._max_results), self._max_results)
         self._timeout = _positive_float(cfg.get("timeout", self._timeout), self._timeout)
-        self._captcha_timeout = _positive_float(cfg.get("manual_captcha_timeout", self._captcha_timeout), self._captcha_timeout)
+        self._captcha_timeout = min(_positive_float(cfg.get("manual_captcha_timeout", self._captcha_timeout), self._captcha_timeout), MAX_MANUAL_CAPTCHA_TIMEOUT)
         self._google_searches_per_query = _positive_int(
             cfg.get("google_searches_per_query", self._google_searches_per_query),
             self._google_searches_per_query,
@@ -165,7 +169,7 @@ class WebSearchTool(BaseTool):
                         "status": "captcha_timeout",
                         "message": f"Google verification timed out. Winda is switching to {self._fallback_provider}.",
                     })
-                logger.warning("Google search failed; trying %s fallback: %s", self._fallback_provider, google_exc)
+                logger.warning("Google search failed; starting %s fallback for %r: %s", self._fallback_provider, query, google_exc)
                 try:
                     if cancel_event is not None and cancel_event.is_set():
                         raise InterruptedError("web_search cancelled by the client.")

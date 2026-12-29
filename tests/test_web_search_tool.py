@@ -275,6 +275,14 @@ class TestHandleRequest:
         result_env = tool._pub.publish.call_args[0][0]
         assert result_env.result.startswith("[error: web_search failed:")
 
+    def test_legacy_captcha_timeout_is_capped_for_fallback(self):
+        with patch("local.tools.web_search_tool.get_config", return_value={
+            "provider": "noapi_google",
+            "manual_captcha_timeout": 300,
+        }), patch("local.tools.base_tool.make_participant_bus", return_value=(MagicMock(), MagicMock())):
+            tool = WebSearchTool()
+        assert tool._captcha_timeout == 120.0
+
     def test_invalid_numeric_config_uses_safe_defaults(self):
         with patch("local.tools.web_search_tool.get_config", return_value={
             "provider": "noapi_google",

@@ -61,7 +61,7 @@ def test_tool_timeout_covers_manual_google_captcha_window():
     agent._tool_schemas = [{"function": {"name": "web_search"}}]
     # Only the Google search call gets the manual CAPTCHA wait budget.
     assert agent._tool_timeout == 20
-    assert agent._tool_timeout_for("web_search") == 244
+    assert agent._tool_timeout_for("web_search") == 294
     assert agent._tool_timeout_for("web_fetch") == 20
 
 
@@ -78,7 +78,7 @@ def test_google_search_alias_timeout_covers_manual_captcha_window(alias):
         "local.agents.generator_agent.get_config",
         return_value=search_config,
     ):
-        assert agent._tool_timeout_for(alias) == 424
+        assert agent._tool_timeout_for(alias) == 318
 
 
 # ---------------------------------------------------------------------------

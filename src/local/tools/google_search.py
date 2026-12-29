@@ -681,7 +681,9 @@ async def _search_google_async(query: str, max_results: int, timeout: float,
 
                     if current_intervention is not None:
                         current_intervention = None
-                        captcha_deadline = None
+                        # Keep one total intervention deadline for this search.
+                        # Google can show multiple CAPTCHA/consent pages in sequence;
+                        # resolving one must not restart the user's wait budget.
                         # The original navigation deadline may have elapsed while
                         # the user was completing CAPTCHA/sign-in/consent.
                         page_deadline = time.monotonic() + max(5.0, timeout)
@@ -797,7 +799,13 @@ def google_search(query: str, max_results: int = 5, timeout: float = 30,
     _raise_if_cancelled(cancel_event)
     args = (query, max(1, min(int(max_results), 10)), float(timeout),
             float(captcha_timeout), on_captcha, cancel_event)
-    with _SEARCH_LOCK:
+    # Do not let a stale/hung browser search block every later request. If another
+    # search still owns the browser, fail fast so WebSearchTool can use DDGS.
+    if not _SEARCH_LOCK.acquire(timeout=2.0):
+        raise TimeoutError(
+            "Another Google browser search is still active; use the backup provider."
+        )
+    try:
         try:
             asyncio.get_running_loop()
         except RuntimeError:
@@ -805,3 +813,5 @@ def google_search(query: str, max_results: int = 5, timeout: float = 30,
         # Preserve the synchronous tool API when called from an async host.
         with ThreadPoolExecutor(max_workers=1, thread_name_prefix="google-search") as pool:
             return pool.submit(lambda: asyncio.run(_search_google_with_deadline(*args))).result()
+    finally:
+        _SEARCH_LOCK.release()

@@ -771,8 +771,12 @@ class GeneratorAgent(BaseAgent):
                 "noapi_google", "google", "google_browser"
             ):
                 google_timeout = _positive_float(search_cfg.get("timeout", 30), 30.0)
-                captcha_timeout = _positive_float(
-                    search_cfg.get("manual_captcha_timeout", 120), 120.0
+                # Existing user configs can retain the old 300s setting. Keep
+                # the runtime cap in sync with WebSearchTool so DDGS gets time
+                # to return before ToolDispatcher cancels the call.
+                captcha_timeout = min(
+                    _positive_float(search_cfg.get("manual_captcha_timeout", 120), 120.0),
+                    120.0,
                 )
                 if search_cfg.get("fallback_provider", "ddgs") == "searxng":
                     fallback_budget = google_timeout
@@ -798,9 +802,13 @@ class GeneratorAgent(BaseAgent):
                     workers = min(backend_count, max(1, (max_results + 9) // 10 + 1))
                     batches = (backend_count + workers - 1) // workers
                     fallback_budget = fallback_timeout * batches
+                # Google has a hard deadline of 2*navigation + CAPTCHA + 30s.
+                # Reserve the complete DDGS budget plus a generous scheduling/
+                # publication margin; otherwise ToolDispatcher cancels the tool
+                # just as it is switching to the backup provider.
                 timeout = max(
                     timeout,
-                    google_timeout * 2 + captcha_timeout + fallback_budget + 40.0,
+                    google_timeout * 2 + captcha_timeout + fallback_budget + 90.0,
                 )
         return timeout
 
