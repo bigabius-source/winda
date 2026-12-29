@@ -18,7 +18,7 @@ from __future__ import annotations
 import sys
 
 
-def _cmd_setup(models_only: bool = False, config_only: bool = False) -> None:
+def _cmd_setup(models_only: bool = False, config_only: bool = False, launcher_name: str = "local2") -> None:
     """First-run initialisation: write user config, SearXNG files, and pull Ollama models."""
     import os
     import shutil
@@ -84,9 +84,9 @@ def _cmd_setup(models_only: bool = False, config_only: bool = False) -> None:
                 print(f"[setup] Warning: 'ollama pull {model}' failed (exit {result.returncode})")
                 print("        Make sure Ollama is installed: https://ollama.com/download")
 
-    print("[setup] Done. Run 'local2' to start.")
+    print(f"[setup] Done. Run '{launcher_name}' to start.")
     print("        The first Google search needs no Docker or API key.")
-    print("        To enable additional searches and automatic fallback, run 'local2 searxng up' (Docker Desktop required).")
+    print(f"        To enable additional searches and automatic fallback, run '{launcher_name} searxng up' (Docker Desktop required).")
     print(f"        Existing provider settings are preserved in {config_dir / 'web_search.yaml'}.")
 
 
