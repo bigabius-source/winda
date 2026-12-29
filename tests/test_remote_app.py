@@ -72,7 +72,7 @@ def test_response_extractor_collects_answer_links_and_images():
     assert "querySelectorAll('a[href]')" in source
     assert "const imageSelector = 'img, [role=\"img\"], canvas" in source
     assert "canvas" in source
-    assert "Перейти к основному контенту" in source
+    assert "Перейти к основному контенту" not in source
     assert r".split('\\n')" in source
     assert r"cleaned.join('\\n')" in source
     assert 'mediaPending' in source
@@ -83,6 +83,9 @@ def test_response_extractor_collects_answer_links_and_images():
     assert 'const markerLineIndex = lines.findIndex' in source
     assert 'const responseLines = markerLineIndex >= 0 ? lines.slice(markerLineIndex + 1) : []' in source
     assert 'Начало|Конец' in source
+    assert 'let skipSourceLines = 0' in source
+    assert 'skipSourceLines = 2' in source
+    assert 'answerText.includes(x.title)' in source
     assert 'lines.splice(i - 1, end - i + 3, merged)' in source
     assert '!/(^|\\\\.)google\\\\./i.test(new URL(x.url).hostname)' in source
     assert 'Экспортировать в Таблицы' in source
