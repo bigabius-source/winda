@@ -150,8 +150,15 @@ class BrowserBridge:
                 const candidates = [...root.querySelectorAll('[role="article"], article, [data-attrid]')];
                 container = candidates.reverse().find((el) => {
                   const text = (el.innerText || '').trim();
-                  return text.length > prompt.length + 40 && !text.includes('Чат в режиме ИИ');
-                }) || root;
+                  return text.length > prompt.length + 40 &&
+                    text.length < 18000 &&
+                    !text.includes('Чат в режиме ИИ') &&
+                    !marker.test(text);
+                }) || null;
+              }
+              // Fail closed: never fall back to the whole document, which includes page chrome.
+              if (!container || container === root) {
+                return {answer: '', links: [], images: [], busy: false, mediaPending: false};
               }
               const clone = container.cloneNode(true);
               clone.querySelectorAll('button, nav, header, footer, form, [role="navigation"], [role="toolbar"], [aria-hidden="true"]').forEach(el => el.remove());
