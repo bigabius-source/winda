@@ -237,14 +237,16 @@ class BrowserBridge:
                 !/(^|\\.)google\\./i.test(new URL(x.url).hostname));
               const expectsGeneratedImage = /\b(?:draw|paint)\b|\b(?:generate|create)\b.{0,30}\b(?:image|picture|illustration)\b|нарисуй|изобрази|сгенерируй|создай.{0,24}(?:картин|изображен)/i.test(prompt);
               let mediaScope = rootFallback ? null : container;
+              let generatedLabel = null;
               if (expectsGeneratedImage) {
-                const label = [...container.querySelectorAll('*')].find(el =>
+                generatedLabel = [...container.querySelectorAll('*')].find(el =>
                   /^Вот сгенерированное изображение\.?$/i.test((el.innerText || '').trim())
-                );
-                const download = container.querySelector('button[aria-label*="Скачать это изображение, сгенерированное ИИ"]');
-                let common = label;
-                while (common && download && !common.contains(download)) common = common.parentElement;
-                mediaScope = common && container.contains(common) ? common : null;
+                ) || null;
+                // Keep the whole answer scope: Google places "other variants" after
+                // the primary Nano Banana image, outside the primary image's wrapper.
+                // The size and document-order checks below exclude page chrome and
+                // unrelated images that appear before the generated-image marker.
+                mediaScope = generatedLabel ? container : null;
               }
               const imageSelector = 'img, [role="img"], canvas, [style*="background-image"]';
               const imageNodes = mediaScope ? [...mediaScope.querySelectorAll(imageSelector)].filter(el => {
@@ -252,7 +254,10 @@ class BrowserBridge:
                 if (rect.width < 160 || rect.height < 120) return false;
                 if (expectsGeneratedImage) {
                   const alt = (el.alt || el.getAttribute('aria-label') || '').toLowerCase();
-                  return /изображение, сгенерированное ии|ai[- ]generated image/.test(alt);
+                  const isGenerated = /изображение, сгенерированное ии|ai[- ]generated image/.test(alt);
+                  const followsGeneratedMarker = !!generatedLabel &&
+                    !!(generatedLabel.compareDocumentPosition(el) & Node.DOCUMENT_POSITION_FOLLOWING);
+                  return isGenerated || followsGeneratedMarker;
                 }
                 return true;
               }) : [];
@@ -483,11 +488,20 @@ class BrowserBridge:
             answer = current.get("answer", "").strip()
             images = current.get("images") or []
             if image_prompt:
+                # Preserve every usable image already exposed in the answer DOM,
+                # including the "other variants" thumbnails. The dedicated download
+                # button remains a fallback for Nano Banana's primary image, whose
+                # DOM <img> may expose only an empty/placeholder src.
+                result = current
                 remaining_ms = max(1, int((deadline - time.monotonic()) * 1000))
                 downloaded = self._download_generated_image(page, remaining_ms, prompt)
                 if downloaded:
-                    result = current
-                    result["images"] = [downloaded]
+                    existing = result.get("images") or []
+                    result["images"] = [downloaded] + [
+                        item for item in existing if item.get("src") != downloaded.get("src")
+                    ]
+                    break
+                if result.get("images"):
                     break
                 continue
             if current.get("busy"):
