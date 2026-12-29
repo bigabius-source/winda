@@ -2,6 +2,10 @@
 
 All notable public changes to LoCAL2 are documented in this file.
 
+## 0.3.9 — 2026-12-29
+
+- Keep Google search in the visible Winda browser tab so results and verification prompts remain accessible.
+
 ## Public Baseline — 2026-07-18
 
 Baseline commit: `e8a5054`
