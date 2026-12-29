@@ -70,7 +70,7 @@ def test_response_extractor_collects_answer_links_and_images():
     source = inspect.getsource(remote_app.BrowserBridge._extract_response)
     assert "Ответ в режиме ИИ" in source
     assert "querySelectorAll('a[href]')" in source
-    assert "querySelectorAll('img, [role=\"img\"], canvas" in source
+    assert "const imageSelector = 'img, [role=\"img\"], canvas" in source
     assert "canvas" in source
     assert "Перейти к основному контенту" in source
     assert r".split('\\n')" in source
