@@ -102,7 +102,13 @@ def test_response_extractor_collects_answer_links_and_images():
     assert "const rootFallback = container === root;" in source
     assert "rootFallback ? [] :" in source
     assert "!!mediaScope && (imageNodes.some(el =>" in source
-    assert 'image_wait_seconds = 75' in inspect.getsource(remote_app.BrowserBridge._send_prompt_worker)
+    worker_source = inspect.getsource(remote_app.BrowserBridge._send_prompt_worker)
+    downloader_source = inspect.getsource(remote_app.BrowserBridge._download_generated_image)
+    assert 'time.monotonic() + (15 if image_prompt else 180)' in worker_source
+    assert 'self._download_generated_image(page, remaining_ms)' in worker_source
+    assert 'page.expect_download(timeout=max(1, timeout_ms))' in downloader_source
+    assert 'button.click(timeout=max(1, timeout_ms))' in downloader_source
+    assert 'download.path()' in downloader_source
 
 
 def test_generated_image_requests_are_detected():
@@ -145,7 +151,51 @@ def test_image_only_generation_waits_even_without_text(monkeypatch):
 
     with pytest.raises(RuntimeError, match="не вернул ответ"):
         bridge._send_prompt_worker("Нарисуй верблюда")
-    assert 78 <= clock[0] < 90
+    assert 14.5 <= clock[0] <= 15.5
+
+def test_generated_image_is_returned_from_download_button(monkeypatch):
+    class FakePage:
+        url = "https://www.google.com/ai"
+
+        def bring_to_front(self):
+            pass
+
+    class FakePrompt:
+        def fill(self, _prompt):
+            pass
+
+        def press(self, _key):
+            pass
+
+    bridge = remote_app.BrowserBridge.__new__(remote_app.BrowserBridge)
+    monkeypatch.setattr(bridge, "_get_page", lambda: FakePage())
+    monkeypatch.setattr(remote_app.BrowserBridge, "_prompt_box", staticmethod(lambda _page: FakePrompt()))
+    monkeypatch.setattr(
+        remote_app.BrowserBridge,
+        "_extract_response",
+        staticmethod(lambda *_args: {
+            "answer": "Вот сгенерированное изображение.",
+            "links": [],
+            "images": [],
+            "busy": False,
+            "mediaPending": False,
+        }),
+    )
+    monkeypatch.setattr(
+        remote_app.BrowserBridge,
+        "_download_generated_image",
+        staticmethod(lambda _page, _timeout: {
+            "src": "data:image/png;base64,aGVsbG8=",
+            "alt": "Изображение, сгенерированное ИИ",
+            "width": 0,
+            "height": 0,
+        }),
+    )
+
+    result = bridge._send_prompt_worker("Нарисуй стог сена")
+    assert result["images"][0]["src"].startswith("data:image/png;base64,")
+    assert result["images"][0]["alt"] == "Изображение, сгенерированное ИИ"
+
 
 def test_text_reply_is_not_blocked_by_pending_media(monkeypatch):
     clock = [0.0]
