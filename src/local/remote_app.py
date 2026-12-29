@@ -163,18 +163,42 @@ class BrowserBridge:
               const clone = container.cloneNode(true);
               clone.querySelectorAll('button, nav, header, footer, form, [role="navigation"], [role="toolbar"], [aria-hidden="true"]').forEach(el => el.remove());
               const lines = (clone.innerText || '').split('\\n').map(x => x.trim()).filter(Boolean);
+              // Google also builds navigation and controls from generic DIVs. Start after
+              // the explicit AI response marker instead of enumerating every page label.
+              const markerLineIndex = lines.findIndex(line =>
+                /^(?:Ответ в режиме ИИ, исходный запрос|AI Mode response|AI Overview)/i.test(line)
+              );
+              const responseLines = markerLineIndex >= 0 ? lines.slice(markerLineIndex + 1) : lines;
+              const sourceLabels = new Set([...container.querySelectorAll('a[href]')].map(a =>
+                (a.innerText || a.getAttribute('aria-label') || '').trim()
+              ).filter(label => label.length > 8));
               const cleaned = [];
-              for (const line of lines) {
+              let skipSourceDescription = false;
+              for (const line of responseLines) {
+                if (/^(?:www\\.)?[a-z0-9-]+(?:\\.[a-z0-9-]+)+(?:\\/.*)?$/i.test(line)) {
+                  skipSourceDescription = true;
+                  continue;
+                }
+                if (sourceLabels.has(line)) {
+                  skipSourceDescription = true;
+                  continue;
+                }
+                if (skipSourceDescription) {
+                  skipSourceDescription = false;
+                  continue;
+                }
                 if (line === prompt || line.includes('Чат в режиме ИИ:')) continue;
-                if (/^(?:Ответ в режиме ИИ, исходный запрос|Перейти к предыдущему запросу|Ответ от режима ИИ готов\.?|Справка по использованию специальных возможностей)$/i.test(line)) continue;
-                if (/^(?:Перейти к основному контенту|Все|Картинки|Видео|Новости|Ещё|Перейти)$/i.test(line)) continue;
-                if (/^(?:Ответ в режиме ИИ, исходный запрос:|AI Mode response:)/i.test(line)) continue;
+                if (/^(?:Ответ в режиме ИИ, исходный запрос|AI Mode response|AI Overview|Перейти к предыдущему запросу|Ответ от режима ИИ готов\\.?|Справка по использованию специальных возможностей)$/i.test(line)) continue;
+                if (/^(?:Экспортировать в Таблицы|Экспорт в Google Таблицы…?|Таблица создана\\.?|Открыть Таблицы|Показать все|Свернуть|Общее|0 файлов)$/i.test(line)) continue;
+                if (/^В этом ответе используются данные, предоставленные сервисом/i.test(line)) continue;
                 if (cleaned[cleaned.length - 1] !== line) cleaned.push(line);
               }
+              const answerText = cleaned.join('\\n');
               const links = [...container.querySelectorAll('a[href]')].map(a => ({
                 title: (a.innerText || a.getAttribute('aria-label') || '').trim(),
                 url: a.href
-              })).filter(x => x.title && /^https?:\/\//i.test(x.url));
+              })).filter(x => x.title && answerText.includes(x.title) &&
+                /^https?:\\/\\//i.test(x.url) && !/google\\.(?:com|[a-z]{2,3})$/i.test(new URL(x.url).hostname));
               const expectsGeneratedImage = /\b(?:draw|paint)\b|\b(?:generate|create)\b.{0,30}\b(?:image|picture|illustration)\b|нарисуй|изобрази|сгенерируй|создай.{0,24}(?:картин|изображен)/i.test(prompt);
               let mediaScope = container;
               if (expectsGeneratedImage) {
@@ -246,7 +270,7 @@ class BrowserBridge:
               const generationBusy = busyText.test(container.innerText || '') ||
                 container.querySelector('[aria-busy="true"], [role="progressbar"]') !== null;
               return {
-                answer: cleaned.join('\\n'),
+                answer: answerText,
                 links: [...new Map(links.map(x => [x.url, x])).values()].slice(0, 30),
                 images: [...new Map(images.map(x => [x.src, x])).values()].slice(0, 12),
                 busy: generationBusy || mediaPending,
