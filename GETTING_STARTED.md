@@ -1,83 +1,95 @@
 # Winda for Windows
 
-Winda is distributed as a Windows application. You do not need Python, Node.js,
-Git, or a source checkout to install or update it.
+Winda turns a Windows computer with Chrome into a small AI chat server for your
+local network. Your phone or another computer connects through a browser; Google
+AI Mode processes requests using the Chrome profile already signed in on the
+Windows computer.
+
+**Ollama, Gemma, model downloads, Python, Node.js, and a source checkout are not
+required to install or run the Windows application.**
 
 ## Install
 
-1. Install [Ollama for Windows](https://ollama.com/download).
-2. Download and run **Winda-Setup.exe** from the
+1. Download and run **Winda-Setup.exe** from the
    [GitHub Releases page](https://github.com/bigabius-source/winda/releases).
-3. Launch Winda from the desktop shortcut.
-4. In Command Prompt, download the models once:
+2. Make sure Google Chrome 144 or newer is installed and signed in to the Google
+   account you want Winda to use.
+3. In Chrome, open `chrome://inspect/#remote-debugging`.
+4. Enable **Remote debugging**. Chrome may ask you to confirm the security
+   implications; approve the setting.
+5. Launch Winda from the desktop shortcut.
+6. When Winda first connects, Chrome displays a permission prompt. Click
+   **Allow**. Chrome may show a banner while Winda is controlling the browser;
+   this is expected.
+7. Copy the LAN address and eight-digit PIN printed in the Winda console.
+8. On your phone, connected to the same Wi-Fi/LAN, open the address (for example
+   `http://192.168.80.73:8765`) and enter the PIN.
 
-   ```bat
-   ollama pull gemma4:e4b
-   ollama pull nomic-embed-text
-   ```
+Winda opens Google AI Mode in the existing Chrome profile if it is not already
+open. Keep Chrome running while using Winda. Google sign-in, CAPTCHA, account
+eligibility, and regional availability remain controlled by Google; complete
+any required challenge directly in Chrome.
 
-5. Open http://localhost:8000.
+## How it works
 
-Winda uses an already-installed Chrome, Edge, or Chromium browser for Google
-search. It does not bundle a browser. Google may request a CAPTCHA, sign-in, or
-consent confirmation; complete that request in the visible Winda browser.
+- The Winda Windows app serves a responsive chat page on port **8765**.
+- The app connects to the existing Chrome profile using Playwright's
+  `remote-debugging://chrome` support.
+- Requests are entered into Google AI Mode; the resulting page text and images
+  are returned to the device that sent the request.
+- Requests are serialized because they share one Chrome tab/session.
+
+The connection is local to the Windows computer. Winda does not expose Chrome's
+debugging port to the LAN.
+
+## Security
+
+The LAN chat requires the PIN printed in the Winda console. Anyone with both
+network access and the PIN can use the connected Google session, so:
+
+- use Winda only on a trusted private network;
+- do not share the PIN with untrusted people;
+- do not expose port 8765 through router port forwarding or a public reverse proxy;
+- stop Winda when you are not using it.
+
+Chrome's own Remote debugging enablement and per-session **Allow** prompt are
+intentional security controls and are not bypassed by Winda.
 
 ## Automatic updates
 
 The desktop shortcut starts `Winda.exe`, a small Windows launcher. At startup it
-checks the latest stable GitHub release. If a newer version exists, it:
-
-- downloads the Windows application package;
-- verifies its SHA-256 checksum;
-- extracts the new version into a separate version directory;
-- switches to the new version only after the package passes validation;
-- keeps the previous version available for rollback.
+checks the latest stable GitHub release. If a newer version exists, it downloads
+the application package, verifies its SHA-256 checksum, installs it into a
+separate version directory, and switches to it only after validation. The
+previous version remains available for rollback.
 
 If GitHub is unavailable or an update cannot be verified, the installed version
 is launched instead. You can also start Winda without checking for updates by
 running `Winda.exe --no-update`.
 
-The launcher updates the Winda application. It does not update Ollama, Windows,
-Chrome/Edge, or the AI models.
-
 ## User data and upgrades
 
-Settings, conversation history, ChromaDB memory, the Google browser profile, and
-other mutable data remain in `%USERPROFILE%\.local2`. Application updates do not
-overwrite this directory, and an existing Python installation's data is reused.
-If you previously installed the Python version, launch the new application from
-the **Winda** desktop shortcut; the old `local2` command still starts the
-separate Python installation.
-
-Uninstalling Winda does not require deleting the data directory; remove it
-manually only if you intentionally want to erase local Winda data.
-
-## Web search fallback
-
-Google is the primary search provider and uses the visible Chrome or Edge browser.
-Winda includes a DDGS metasearch backup for additional searches or when Google is
-unavailable; it does not require Docker, a local server, or an API key. SearXNG is
-still available as an optional alternative, but must be explicitly configured.
+Winda keeps its local access PIN and any retained user data in
+`%USERPROFILE%\\.local2`. Application updates do not overwrite this directory.
+Uninstalling Winda does not delete the data directory; remove it manually only
+if you intentionally want to erase local Winda data.
 
 ## Troubleshooting
 
-- **Winda cannot connect to Ollama:** make sure the Ollama application is
-  running, then check `ollama list`.
-- **A model is missing:** run the corresponding `ollama pull` command above.
-- **Google cannot find a browser:** install Chrome or Edge and restart Winda.
+- **Chrome connection is not available:** check that Chrome 144+ is running and
+  Remote debugging is enabled at `chrome://inspect/#remote-debugging`.
+- **Chrome asks for permission:** click **Allow**. Winda cannot and should not
+  bypass this prompt.
+- **Google shows a CAPTCHA or sign-in page:** complete it in the existing Chrome
+  window, then retry the request.
+- **Phone cannot open the page:** make sure both devices are on the same LAN,
+  use the exact address printed by Winda, and allow Winda through Windows
+  Firewall on private networks.
 - **An update cannot be downloaded:** Winda starts the currently installed
   version and tries again on the next launch.
-- **The web interface does not open:** open http://localhost:8000 manually and
-  inspect the Winda console window for the startup error.
 
-## Building and publishing
+## Building
 
-Windows release builds are produced by GitHub Actions. After merging the Windows
-distribution changes, run **Build and publish Windows release** from the Actions
-tab to create the first release from the version in `pyproject.toml`. Later
-releases can be started by pushing a version tag such as `v0.3.9`. The release
-must contain:
-
-- `Winda-Setup.exe` — first install and launcher upgrade;
-- `Winda-win-x64.zip` — application payload used by automatic updates;
-- `Winda-win-x64.zip.sha256` — checksum verified by the launcher.
+Windows releases are built by GitHub Actions. The Windows application package
+contains the lightweight bridge runtime and updater; it does not bundle Ollama,
+local models, or a second browser.

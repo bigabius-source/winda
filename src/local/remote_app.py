@@ -238,7 +238,19 @@ def main() -> int:
     parser.add_argument("--cdp-url", default=CDP_URL)
     args = parser.parse_args()
     bridge.cdp_url = args.cdp_url
-    print(f"[Winda] LAN chat: http://0.0.0.0:{args.port}")
+    print("[Winda] LAN chat addresses:")
+    addresses = set()
+    try:
+        for address in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ip = address[4][0]
+            if not ip.startswith("127."):
+                addresses.add(ip)
+    except OSError:
+        pass
+    if not addresses:
+        addresses.add("127.0.0.1")
+    for ip in sorted(addresses):
+        print(f"        http://{ip}:{args.port}")
     print(f"[Winda] Access PIN: {PIN}")
     print(f"[Winda] Chrome CDP endpoint: {args.cdp_url}")
     print("[Winda] Enable Remote debugging at chrome://inspect/#remote-debugging and approve Chrome’s Allow prompt; no second browser is started.")
