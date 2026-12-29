@@ -342,9 +342,9 @@ class BrowserBridge:
                   let scope = button;
                   for (let depth = 0; scope && depth < 12; depth++, scope = scope.parentElement) {
                     const text = scope.innerText || '';
-                    if (text.includes(prompt) && /Вот сгенерированное изображение/i.test(text)) {
-                      return true;
-                    }
+                    const promptIndex = text.lastIndexOf(prompt);
+                    const imageIndex = text.indexOf('Вот сгенерированное изображение');
+                    if (promptIndex >= 0 && imageIndex > promptIndex) return true;
                   }
                   return false;
                 }""",
