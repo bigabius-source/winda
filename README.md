@@ -2,9 +2,9 @@
 
 **Winda is a Windows LAN chat interface for Google AI Mode.** Run it on a Windows
 computer, open its address from a phone or another device on the same Wi-Fi, and
-use Google AI Mode through the computer's already-authenticated Chrome profile.
+use local Gemma 4 E2B through Ollama, which can call Google AI Mode through the computer's already-authenticated Chrome profile.
 
-- No Ollama, Gemma, local inference, or model downloads.
+- Ollama and Gemma 4 E2B run locally as a separate installation; they are not bundled into Winda.
 - No second browser profile; Winda attaches to the existing Chrome session.
 - A mobile-friendly chat page is served on the local network.
 - Access is protected by a PIN printed in the Winda console.
@@ -14,12 +14,15 @@ use Google AI Mode through the computer's already-authenticated Chrome profile.
 
 ## Quick start
 
-1. Install Winda using `Winda-Setup.exe`.
-2. In Chrome 144 or newer, open `chrome://inspect/#remote-debugging` and enable
+1. Install Ollama separately and download the model with `ollama pull gemma4:e2b`. Keep Ollama running.
+2. Install Winda using `Winda-Setup.exe`.
+3. In Chrome 144 or newer, open `chrome://inspect/#remote-debugging` and enable
    Remote debugging.
-3. Start Winda. When Chrome asks whether to allow the connection, approve it.
-4. Copy the LAN URL and PIN from the Winda console to your phone.
-5. Open the URL on a device connected to the same local network and enter the PIN.
+4. Start Winda. When Chrome asks whether to allow the connection, approve it.
+5. Copy the LAN URL and PIN from the Winda console to your phone.
+6. Open the URL on a device connected to the same local network and enter the PIN.
+
+Every chat turn is processed by Gemma through the local Ollama API. Gemma can use Winda's Google AI Mode tool when external information is needed; Winda never displays an unprocessed Google answer directly.
 
 Winda uses Playwright's `remote-debugging://chrome` connection to attach to the
 existing Chrome profile. It does not bypass Chrome's consent prompt. While
