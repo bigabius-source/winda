@@ -1,4 +1,16 @@
-# LoCAL2
+# Winda (LoCAL2)
+
+**Windows-only distribution.** Install the application with
+[Winda-Setup.exe](https://github.com/bigabius-source/winda/releases). After
+installation, launch Winda from the desktop shortcut; the launcher checks
+GitHub Releases and installs verified application updates automatically.
+Python, Node.js, Git, and a source checkout are not required.
+
+Settings, conversation history, and local memory remain in
+`%USERPROFILE%\\.local2` and are not overwritten by application updates.
+Ollama and the AI models remain separate prerequisites.
+
+[Windows installation and update guide](GETTING_STARTED.md)
 
 Privacy-first local AI assistant. Gemma 4 runs on-device via [Ollama](https://ollama.com), and conversation history and memory stay local. When you use web search or fetch, the search query is sent to Google or the configured local SearXNG instance (which may contact its upstream engines), and requested URLs are fetched from their hosts.
 
