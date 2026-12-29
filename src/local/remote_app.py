@@ -208,6 +208,16 @@ class BrowserBridge:
             prompt,
         )
 
+    @staticmethod
+    def _expects_generated_image(prompt: str) -> bool:
+        return bool(
+            re.search(
+                r"\b(?:draw|paint)\b|\b(?:generate|create)\b.{0,30}\b(?:image|picture|illustration)\b|нарисуй|изобрази|сгенерируй|создай.{0,24}(?:картин|изображен)",
+                prompt,
+                re.IGNORECASE,
+            )
+        )
+
     def _send_prompt_worker(self, prompt: str) -> dict[str, Any]:
         page = self._get_page()
         page.bring_to_front()
@@ -215,13 +225,7 @@ class BrowserBridge:
         box.fill(prompt)
         box.press("Enter")
         deadline = time.monotonic() + 180
-        image_prompt = bool(
-            re.search(
-                r"\\b(?:draw|paint|generate|create)\\b|нарисуй|изобрази|сгенерируй|создай.{0,24}(?:картин|изображен)|картинк[уаи]",
-                prompt,
-                re.IGNORECASE,
-            )
-        )
+        image_prompt = self._expects_generated_image(prompt)
         image_wait_seconds = 75
         image_wait_started = None
         last_snapshot = ""
