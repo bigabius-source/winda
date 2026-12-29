@@ -80,6 +80,10 @@ def test_response_extractor_collects_answer_links_and_images():
     assert 'let mediaScope = container' in source
     assert 'common.contains(download)' in source
     assert 'new URL(src).origin !== location.origin' in source
+    assert 'const markerLineIndex = lines.findIndex' in source
+    assert 'const responseLines = markerLineIndex >= 0 ? lines.slice(markerLineIndex + 1) : lines' in source
+    assert 'answerText.includes(x.title)' in source
+    assert 'Экспортировать в Таблицы' in source
     assert 'const hasUsableSource' in source
     assert 'hasUsableSource && !el.complete' in source
     assert 'let src = /^(?:https?:\\\\/\\\\/|blob:|data:image\\\\/)/i.test(rawSrc) ? rawSrc : \'\'' in source
