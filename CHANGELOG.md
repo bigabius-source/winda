@@ -2,6 +2,14 @@
 
 All notable public changes to LoCAL2 are documented in this file.
 
+## 0.3.10 — 2026-12-29
+
+- Open Google search URLs directly in Winda's visible browser and focus the results tab after navigation.
+- Bound Google navigation, CAPTCHA handling, and browser cleanup to prevent long-running cancelled searches.
+- Add a built-in DDGS backup using Bing, Brave, DuckDuckGo, and Yandex; no local SearXNG service is required by default.
+- Keep Google to one search per user request and route subsequent or failed searches through non-Google backup engines.
+- Bundle DDGS and its runtime dependencies in the Windows application.
+
 ## 0.3.9 — 2026-12-29
 
 - Keep Google search in the visible Winda browser tab so results and verification prompts remain accessible.
