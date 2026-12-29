@@ -168,7 +168,7 @@ class BrowserBridge:
               const markerLineIndex = lines.findIndex(line =>
                 /^(?:Ответ в режиме ИИ, исходный запрос|AI Mode response|AI Overview)/i.test(line)
               );
-              const responseLines = markerLineIndex >= 0 ? lines.slice(markerLineIndex + 1) : lines;
+              // Without the marker, return nothing rather than leaking the surrounding page.\n              const responseLines = markerLineIndex >= 0 ? lines.slice(markerLineIndex + 1) : [];
               const sourceLabels = new Set([...container.querySelectorAll('a[href]')].map(a =>
                 (a.innerText || a.getAttribute('aria-label') || '').trim()
               ).filter(label => label.length > 8));
@@ -187,7 +187,7 @@ class BrowserBridge:
                   skipSourceDescription = false;
                   continue;
                 }
-                if (line === prompt || line.includes('Чат в режиме ИИ:')) continue;
+                if (/^\\[(?:Начало|Конец) выделения\\]$/i.test(line)) continue;\n                if (line === prompt || line.includes('Чат в режиме ИИ:')) continue;
                 if (/^(?:Ответ в режиме ИИ, исходный запрос|AI Mode response|AI Overview|Перейти к предыдущему запросу|Ответ от режима ИИ готов\\.?|Справка по использованию специальных возможностей)$/i.test(line)) continue;
                 if (/^(?:Экспортировать в Таблицы|Экспорт в Google Таблицы…?|Таблица создана\\.?|Открыть Таблицы|Показать все|Свернуть|Общее|0 файлов)$/i.test(line)) continue;
                 if (/^В этом ответе используются данные, предоставленные сервисом/i.test(line)) continue;
