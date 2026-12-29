@@ -71,6 +71,7 @@ def test_simple_message_always_passes_through_gemma_without_google():
     assert request["model"] == "gemma4:e2b"
     assert request["think"] is False
     assert request["keep_alive"] == "10m"
+    assert request["options"]["num_ctx"] == 16384
     assert request["stream"] is False
     assert request["tools"][0]["function"]["name"] == "google_ai_search"
 
@@ -167,3 +168,10 @@ def test_previous_user_and_assistant_turns_are_passed_to_gemma_safely():
     assert messages[1]["content"] == "Мы обсуждали проект Winda."
     assert messages[2]["content"] == "Да, обсуждали интеграцию Gemma."
     assert len(messages[3]["content"]) == 8000
+
+
+def test_system_prompt_requires_google_tool_for_image_generation():
+    from local.ollama_bridge import GOOGLE_TOOL, SYSTEM_PROMPT
+
+    assert "обязательно вызови" in SYSTEM_PROMPT
+    assert "генерации изображений" in GOOGLE_TOOL["function"]["description"]
