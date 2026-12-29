@@ -660,7 +660,7 @@ async def chat_stream(
             event = await asyncio.to_thread(events.get)
             if event is None:
                 break
-            yield json.dumps(event, ensure_ascii=False) + "\\n"
+            yield json.dumps(event, ensure_ascii=False) + "\n"
 
     return StreamingResponse(
         stream_events(),
@@ -756,7 +756,7 @@ $("form").onsubmit=async e=>{
     while(true){
       let {value,done}=await reader.read();
       pending+=decoder.decode(value||new Uint8Array(),{stream:!done});
-      let lines=pending.split("\\n");
+      let lines=pending.split("\n");
       pending=lines.pop();
       for(let line of lines)handleLine(line);
       if(done)break;
