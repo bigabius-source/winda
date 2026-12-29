@@ -128,7 +128,7 @@ class BrowserBridge:
             """(prompt) => {
               const root = document.querySelector('main') || document.body;
               const marker = /(?:Ответ в режиме ИИ, исходный запрос|AI Mode response|AI Overview)/i;
-              const busyText = /(?:обрабатывает ваш запрос|(?:изображение|картинк[ау])\\s+(?:генерируется|создаётся)|generating|thinking\\.{0,3})/i;
+              const busyText = /(?:обрабатывает ваш запрос|(?:изображение|картинк[ау])\s+(?:генерируется|создаётся)|generating|thinking\.{0,3})/i;
               const nodes = [...root.querySelectorAll('*')].filter((el) => {
                 const text = (el.innerText || '').trim();
                 return text && marker.test(text) && text.length < 30000;
