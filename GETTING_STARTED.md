@@ -11,10 +11,10 @@ Git, or a source checkout to install or update it.
 3. Launch Winda from the desktop shortcut.
 4. In Command Prompt, download the models once:
 
-   \`\`\`bat
+   ```bat
    ollama pull gemma4:e4b
    ollama pull nomic-embed-text
-   \`\`\`
+   ```
 
 5. Open http://localhost:8000.
 
@@ -24,7 +24,7 @@ consent confirmation; complete that request in the visible Winda browser.
 
 ## Automatic updates
 
-The desktop shortcut starts \`Winda.exe\`, a small Windows launcher. At startup it
+The desktop shortcut starts `Winda.exe`, a small Windows launcher. At startup it
 checks the latest stable GitHub release. If a newer version exists, it:
 
 - downloads the Windows application package;
@@ -35,7 +35,7 @@ checks the latest stable GitHub release. If a newer version exists, it:
 
 If GitHub is unavailable or an update cannot be verified, the installed version
 is launched instead. You can also start Winda without checking for updates by
-running \`Winda.exe --no-update\`.
+running `Winda.exe --no-update`.
 
 The launcher updates the Winda application. It does not update Ollama, Windows,
 Chrome/Edge, or the AI models.
@@ -43,7 +43,7 @@ Chrome/Edge, or the AI models.
 ## User data and upgrades
 
 Settings, conversation history, ChromaDB memory, the Google browser profile, and
-other mutable data remain in \`%USERPROFILE%\.local2\`. Application updates do not
+other mutable data remain in `%USERPROFILE%\.local2`. Application updates do not
 overwrite this directory. Uninstalling Winda does not require deleting this
 directory; remove it manually only if you intentionally want to erase local
 Winda data.
@@ -57,8 +57,8 @@ can be configured separately.
 ## Troubleshooting
 
 - **Winda cannot connect to Ollama:** make sure the Ollama application is
-  running, then check \`ollama list\`.
-- **A model is missing:** run the corresponding \`ollama pull\` command above.
+  running, then check `ollama list`.
+- **A model is missing:** run the corresponding `ollama pull` command above.
 - **Google cannot find a browser:** install Chrome or Edge and restart Winda.
 - **An update cannot be downloaded:** Winda starts the currently installed
   version and tries again on the next launch.
@@ -68,9 +68,9 @@ can be configured separately.
 ## Building and publishing
 
 Windows release builds are produced by GitHub Actions. Push a version tag such
-as \`v0.3.9\` to build the installer and update package, then publish the GitHub
+as `v0.3.9` to build the installer and update package, then publish the GitHub
 Release assets. The release must contain:
 
-- \`Winda-Setup.exe\` — first install and launcher upgrade;
-- \`Winda-win-x64.zip\` — application payload used by automatic updates;
-- \`Winda-win-x64.zip.sha256\` — checksum verified by the launcher.
+- `Winda-Setup.exe` — first install and launcher upgrade;
+- `Winda-win-x64.zip` — application payload used by automatic updates;
+- `Winda-win-x64.zip.sha256` — checksum verified by the launcher.
