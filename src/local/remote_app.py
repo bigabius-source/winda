@@ -120,60 +120,114 @@ class BrowserBridge:
             self._page.goto(AI_MODE_URL, wait_until="domcontentloaded", timeout=30000)
         return self._page
 
-    def _send_prompt_worker(self, prompt: str) -> dict[str, Any]:
-        from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
+    @staticmethod
+    def _extract_response(page, prompt: str) -> dict[str, Any]:
+        """Extract the latest AI response and its media/links, not the Google page chrome."""
+        return page.evaluate(
+            """(prompt) => {
+              const root = document.querySelector('main') || document.body;
+              const marker = /(?:Ответ в режиме ИИ, исходный запрос|AI Mode response|AI Overview)/i;
+              const busy = /(?:обрабатывает ваш запрос|generating|thinking\.{0,3})/i;
+              const nodes = [...root.querySelectorAll('*')].filter((el) => {
+                const text = (el.innerText || '').trim();
+                return text && marker.test(text) && text.length < 30000;
+              });
+              let container = null;
+              for (const node of nodes) {
+                let current = node;
+                for (let depth = 0; current && current !== root && depth < 9; depth++, current = current.parentElement) {
+                  const text = (current.innerText || '').trim();
+                  if (text.length > prompt.length + 35 &&
+                      current.querySelector('p, table, img, a, [role="img"]')) {
+                    container = current;
+                    break;
+                  }
+                }
+                if (container) break;
+              }
+              if (!container) {
+                const candidates = [...root.querySelectorAll('[role="article"], article, [data-attrid]')];
+                container = candidates.reverse().find((el) => {
+                  const text = (el.innerText || '').trim();
+                  return text.length > prompt.length + 40 && !text.includes('Чат в режиме ИИ');
+                }) || root;
+              }
+              const clone = container.cloneNode(true);
+              clone.querySelectorAll('button, nav, header, footer, form, [role="navigation"], [role="toolbar"], [aria-hidden="true"]').forEach(el => el.remove());
+              const lines = (clone.innerText || '').split('\n').map(x => x.trim()).filter(Boolean);
+              const cleaned = [];
+              for (const line of lines) {
+                if (line === prompt || line.includes('Чат в режиме ИИ:')) continue;
+                if (/^(?:Ответ в режиме ИИ, исходный запрос|Перейти к предыдущему запросу|Ответ от режима ИИ готов\.?|Справка по использованию специальных возможностей)$/i.test(line)) continue;
+                if (/^(?:Перейти к основному контенту|Все|Картинки|Видео|Новости|Ещё|Перейти)$/i.test(line)) continue;
+                if (/^(?:Ответ в режиме ИИ, исходный запрос:|AI Mode response:)/i.test(line)) continue;
+                if (cleaned[cleaned.length - 1] !== line) cleaned.push(line);
+              }
+              const links = [...container.querySelectorAll('a[href]')].map(a => ({
+                title: (a.innerText || a.getAttribute('aria-label') || '').trim(),
+                url: a.href
+              })).filter(x => x.title && /^https?:\/\//i.test(x.url));
+              const images = [...container.querySelectorAll('img, [role="img"]')].map(el => {
+                const src = el.currentSrc || el.src || el.getAttribute('src') || '';
+                return {src, alt: el.alt || el.getAttribute('aria-label') || ''};
+              }).filter(x => /^(https?:\/\/|data:image\/)/i.test(x.src));
+              return {
+                answer: cleaned.join('\n'),
+                links: [...new Map(links.map(x => [x.url, x])).values()].slice(0, 30),
+                images: [...new Map(images.map(x => [x.src, x])).values()].slice(0, 12),
+                busy: busy.test(container.innerText || '')
+              };
+            }""",
+            prompt,
+        )
 
+    def _send_prompt_worker(self, prompt: str) -> dict[str, Any]:
         page = self._get_page()
         page.bring_to_front()
         box = self._prompt_box(page)
-        try:
-            before = page.locator("main").inner_text(timeout=5000)
-        except Exception:
-            before = page.locator("body").inner_text(timeout=5000)
         box.fill(prompt)
         box.press("Enter")
-        deadline = time.monotonic() + 150
-        last_text = ""
+        deadline = time.monotonic() + 180
+        last_snapshot = ""
         stable_since = None
-        answer = ""
+        result: dict[str, Any] = {"answer": "", "links": [], "images": []}
         while time.monotonic() < deadline:
             time.sleep(1)
             try:
-                main = page.locator("main")
-                current = (
-                    main.inner_text(timeout=2500)
-                    if main.count()
-                    else page.locator("body").inner_text(timeout=2500)
-                )
-            except PlaywrightTimeoutError:
-                continue
-            added_text = current[len(before):] if current.startswith(before) else current
-            if current and current != before and len(added_text) > len(prompt) + 40:
-                if current == last_text:
-                    stable_since = stable_since or time.monotonic()
-                    if time.monotonic() - stable_since >= 3:
-                        answer = current
-                        break
-                else:
-                    last_text = current
-                    stable_since = None
-        if not answer:
-            answer = last_text
-        if not answer:
-            raise RuntimeError(
-                "Google AI Mode не вернул текст за отведённое время. "
-                "Проверьте вкладку Chrome: возможно, требуется CAPTCHA, вход "
-                "в аккаунт или подтверждение доступа."
-            )
-        images = []
-        for image in page.locator("main img").all():
-            try:
-                src = image.get_attribute("src") or ""
-                if src.startswith(("https://", "http://")):
-                    images.append({"src": src, "alt": image.get_attribute("alt") or ""})
+                current = self._extract_response(page, prompt)
             except Exception:
                 continue
-        return {"answer": answer, "images": images[:20], "url": page.url}
+            answer = current.get("answer", "").strip()
+            images = current.get("images") or []
+            if current.get("busy") or (len(answer) < 35 and not images):
+                stable_since = None
+                continue
+            snapshot = json.dumps(
+                {"answer": answer, "links": current.get("links", []), "images": images},
+                ensure_ascii=False,
+                sort_keys=True,
+            )
+            if snapshot == last_snapshot:
+                stable_since = stable_since or time.monotonic()
+                if time.monotonic() - stable_since >= 3:
+                    result = current
+                    break
+            else:
+                last_snapshot = snapshot
+                stable_since = None
+                result = current
+        if not result.get("answer") and not result.get("images"):
+            raise RuntimeError(
+                "Google AI Mode не вернул ответ за отведённое время. "
+                "Проверьте вкладку Chrome: возможно, требуется вручную пройти CAPTCHA, "
+                "войти в аккаунт или подтвердить доступ."
+            )
+        return {
+            "answer": result.get("answer", "").strip(),
+            "links": result.get("links", []),
+            "images": result.get("images", []),
+            "url": page.url,
+        }
 
     def send_prompt(self, prompt: str) -> dict[str, Any]:
         try:
@@ -259,8 +313,9 @@ h1{font-size:22px;margin:0}.muted{color:#9ca3af;font-size:13px}
 .user{align-self:flex-end;background:#263449;max-width:90%}.assistant{background:#1f2937}
 form{display:flex;gap:10px;padding:12px 0 8px}textarea{flex:1;resize:vertical;min-height:54px;max-height:180px;border:1px solid #4b5563;border-radius:12px;background:#1f2937;color:#fff;padding:14px;font:inherit}
 button{border:0;border-radius:12px;background:#2563eb;color:white;padding:0 20px;font:inherit;font-weight:600;cursor:pointer}
-button:disabled{opacity:.5}#login{margin:auto;max-width:360px;width:100%;display:flex;flex-direction:column;gap:12px}input{padding:14px;border-radius:10px;border:1px solid #4b5563;background:#1f2937;color:white;font-size:18px;letter-spacing:4px}
-#error{color:#fca5a5;white-space:pre-wrap}.images{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.images img{max-width:180px;max-height:180px;object-fit:contain;border-radius:8px}
+button:disabled{opacity:.5}#login{margin:auto;max-width:360px;width:100%;display:flex;flex-direction:column;gap:12px}
+#login[hidden],#chat[hidden]{display:none!important}input{padding:14px;border-radius:10px;border:1px solid #4b5563;background:#1f2937;color:white;font-size:18px;letter-spacing:4px}
+#error{color:#fca5a5;white-space:pre-wrap}.images{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}.images img{max-width:180px;max-height:180px;object-fit:contain;border-radius:8px}.links{display:flex;flex-direction:column;gap:7px;margin-top:12px}.links a{color:#93c5fd;overflow-wrap:anywhere}
 @media(max-width:560px){main{padding:12px}form{position:sticky;bottom:0;background:#111827}button{padding:0 14px}}
 </style></head><body><main>
 <header><h1>Winda</h1><span class="muted" id="state">LAN · Google AI Mode</span></header>
@@ -272,7 +327,7 @@ const $=id=>document.getElementById(id);let pin=sessionStorage.getItem("winda-pi
 function showChat(){ $("login").hidden=true;$("chat").hidden=false; }
 if(pin)showChat();
 $("loginBtn").onclick=async()=>{try{let r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pin:$("pin").value})});if(!r.ok)throw Error("Неверный PIN");pin=$("pin").value;sessionStorage.setItem("winda-pin",pin);showChat();}catch(e){$("error").textContent=e.message}};
-$("form").onsubmit=async e=>{e.preventDefault();let q=$("prompt").value.trim();if(!q)return;let b=$("send");b.disabled=true;$("error2").textContent="";let u=document.createElement("div");u.className="msg user";u.textContent=q;$("messages").append(u);$("prompt").value="";let a=document.createElement("div");a.className="msg assistant";a.textContent="Отправляю запрос в Google AI Mode…";$("messages").append(a);a.scrollIntoView({behavior:"smooth"});try{let r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json","X-Winda-Pin":pin},body:JSON.stringify({prompt:q})});let d=await r.json();if(!r.ok)throw Error(d.detail||"Ошибка запроса");a.textContent=d.answer||"Пустой ответ";if(d.images?.length){let wrap=document.createElement("div");wrap.className="images";for(let im of d.images){let el=document.createElement("img");el.src=im.src;el.alt=im.alt;wrap.append(el)}a.append(wrap)}}catch(err){a.textContent="Ошибка: "+err.message;if(String(err.message).includes("PIN")){sessionStorage.removeItem("winda-pin");$("chat").hidden=true;$("login").hidden=false}}finally{b.disabled=false;a.scrollIntoView({behavior:"smooth"})}};
+$("form").onsubmit=async e=>{e.preventDefault();let q=$("prompt").value.trim();if(!q)return;let b=$("send");b.disabled=true;$("error2").textContent="";let u=document.createElement("div");u.className="msg user";u.textContent=q;$("messages").append(u);$("prompt").value="";let a=document.createElement("div");a.className="msg assistant";a.textContent="Отправляю запрос в Google AI Mode…";$("messages").append(a);a.scrollIntoView({behavior:"smooth"});try{let r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json","X-Winda-Pin":pin},body:JSON.stringify({prompt:q})});let d=await r.json();if(!r.ok)throw Error(d.detail||"Ошибка запроса");a.textContent=d.answer||"Пустой ответ";if(d.links?.length){let links=document.createElement("div");links.className="links";let heading=document.createElement("strong");heading.textContent="Ссылки";links.append(heading);for(let item of d.links){let link=document.createElement("a");link.href=item.url;link.target="_blank";link.rel="noopener noreferrer";link.textContent=item.title;links.append(link)}a.append(links)}if(d.images?.length){let wrap=document.createElement("div");wrap.className="images";for(let im of d.images){let el=document.createElement("img");el.src=im.src;el.alt=im.alt;wrap.append(el)}a.append(wrap)}}catch(err){a.textContent="Ошибка: "+err.message;if(String(err.message).includes("PIN")){sessionStorage.removeItem("winda-pin");$("chat").hidden=true;$("login").hidden=false}}finally{b.disabled=false;a.scrollIntoView({behavior:"smooth"})}};
 $("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("form").requestSubmit()}});
 </script></body></html>"""
 
