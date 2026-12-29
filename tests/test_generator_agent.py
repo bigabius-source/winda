@@ -310,7 +310,7 @@ class TestHandleQuery:
             with patch.object(agent._tool_dispatcher, "execute", return_value=("result: Jane Austen born 1775", False)) as execute_mock:
                 agent._handle_query(self._make_query_envelope("When was Jane Austen born?", session_id="s-tool"))
         assert execute_mock.call_args.args[2] == "qid-1"
-        assert execute_mock.call_args.kwargs["timeout"] == 244
+        assert execute_mock.call_args.kwargs["timeout"] == 294
         assert execute_mock.call_args.kwargs["session_id"] == "s-tool"
         history = agent._conv.get_history("s-tool")
         roles = [m["role"] for m in history]
@@ -538,7 +538,7 @@ class TestConfigReload:
         assert agent._model == "existing-model"
         assert agent._options["temperature"] == original_temperature
         assert agent._options["top_p"] == 0.8
-        assert agent._tool_timeout_for("web_search") == 244
+        assert agent._tool_timeout_for("web_search") == 294
 
     def test_reload_updates_tool_limits_and_native_prompts(self):
         agent = _make_agent(model="existing-model")
