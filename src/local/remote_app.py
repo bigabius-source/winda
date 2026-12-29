@@ -131,7 +131,7 @@ class BrowserBridge:
               const nodes = [...root.querySelectorAll('*')].filter((el) => {
                 const text = (el.innerText || '').trim();
                 return text && marker.test(text) && text.length < 30000;
-              });
+              }).sort((a, b) => (a.innerText || '').length - (b.innerText || '').length);
               let container = null;
               for (const node of nodes) {
                 let current = node;
