@@ -67,6 +67,13 @@ def test_chat_page_renders_links_and_images_as_separate_media():
     assert 'd.images?.length' in remote_app._PAGE
 
 
+def test_chat_page_shows_animated_thinking_indicator():
+    assert '.thinking-dots i' in remote_app._PAGE
+    assert '@keyframes winda-pulse' in remote_app._PAGE
+    assert 'Думаю…' in remote_app._PAGE
+    assert 'role="status"' in remote_app._PAGE
+
+
 def test_response_extractor_collects_answer_links_and_images():
     source = inspect.getsource(remote_app.BrowserBridge._extract_response)
     assert "Ответ в режиме ИИ" in source
