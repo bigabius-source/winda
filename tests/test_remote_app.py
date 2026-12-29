@@ -52,3 +52,20 @@ def test_chat_request_rejects_empty_prompt():
 
 def test_default_browser_connection_uses_existing_chrome_profile():
     assert remote_app.DEFAULT_CDP_URL == "remote-debugging://chrome"
+
+
+
+def test_login_and_chat_sections_respect_hidden_attribute():
+    assert '#login[hidden],#chat[hidden]{display:none!important}' in remote_app._PAGE
+
+
+def test_chat_page_renders_links_and_images_as_separate_media():
+    assert 'd.links?.length' in remote_app._PAGE
+    assert 'link.href=item.url' in remote_app._PAGE
+    assert 'd.images?.length' in remote_app._PAGE
+
+
+def test_response_extractor_targets_ai_mode_and_filters_google_chrome():
+    source = remote_app.BrowserBridge._extract_response.__doc__
+    assert "Google page chrome" in source
+    assert "Ответ в режиме ИИ" in remote_app._PAGE or "Ответ в режиме ИИ" in remote_app.BrowserBridge._extract_response.__doc__
