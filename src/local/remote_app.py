@@ -128,7 +128,7 @@ class BrowserBridge:
             """(prompt) => {
               const root = document.querySelector('main') || document.body;
               const marker = /(?:Ответ в режиме ИИ, исходный запрос|AI Mode response|AI Overview)/i;
-              const busyText = /(?:обрабатывает ваш запрос|генерир|созда[её]т изображение|generating|thinking\.{0,3})/i;
+              const busyText = /(?:обрабатывает ваш запрос|(?:изображение|картинк[ау])\\s+(?:генерируется|создаётся)|generating|thinking\\.{0,3})/i;
               const nodes = [...root.querySelectorAll('*')].filter((el) => {
                 const text = (el.innerText || '').trim();
                 return text && marker.test(text) && text.length < 30000;
@@ -168,7 +168,10 @@ class BrowserBridge:
                 title: (a.innerText || a.getAttribute('aria-label') || '').trim(),
                 url: a.href
               })).filter(x => x.title && /^https?:\/\//i.test(x.url));
-              const imageNodes = [...container.querySelectorAll('img, [role="img"], canvas, [style*="background-image"]')];
+              const imageNodes = [...container.querySelectorAll('img, [role="img"], canvas, [style*="background-image"]')].filter(el => {
+                const rect = el.getBoundingClientRect();
+                return rect.width >= 160 && rect.height >= 120;
+              });
               const mediaPending = imageNodes.some(el =>
                 (el.tagName === 'IMG' && (!el.complete || !el.naturalWidth)) ||
                 el.getAttribute('aria-busy') === 'true'
