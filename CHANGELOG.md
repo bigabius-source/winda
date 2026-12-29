@@ -2,6 +2,12 @@
 
 All notable public changes to LoCAL2 are documented in this file.
 
+## 0.3.11 — 2026-12-29
+
+- Keep Google redirect resolution within the existing browser context instead of opening extra tabs.
+- Bound CAPTCHA challenges and browser-lock waits so failed Google searches can reach the DDGS backup.
+- Add a persistent Winda toolbar control to disable model reasoning for generation and compaction.
+
 ## 0.3.10 — 2026-12-29
 
 - Open Google search URLs directly in Winda's visible browser and focus the results tab after navigation.
