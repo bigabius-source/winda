@@ -5,6 +5,7 @@ from __future__ import annotations
 import hmac
 import json
 import os
+import re
 import secrets
 import socket
 import time
@@ -127,7 +128,7 @@ class BrowserBridge:
             """(prompt) => {
               const root = document.querySelector('main') || document.body;
               const marker = /(?:Ответ в режиме ИИ, исходный запрос|AI Mode response|AI Overview)/i;
-              const busy = /(?:обрабатывает ваш запрос|generating|thinking\.{0,3})/i;
+              const busyText = /(?:обрабатывает ваш запрос|генерир|созда[её]т изображение|generating|thinking\.{0,3})/i;
               const nodes = [...root.querySelectorAll('*')].filter((el) => {
                 const text = (el.innerText || '').trim();
                 return text && marker.test(text) && text.length < 30000;
@@ -167,8 +168,15 @@ class BrowserBridge:
                 title: (a.innerText || a.getAttribute('aria-label') || '').trim(),
                 url: a.href
               })).filter(x => x.title && /^https?:\/\//i.test(x.url));
-              const images = [...container.querySelectorAll('img, [role="img"], canvas, [style*="background-image"]')].map(el => {
+              const imageNodes = [...container.querySelectorAll('img, [role="img"], canvas, [style*="background-image"]')];
+              const mediaPending = imageNodes.some(el =>
+                (el.tagName === 'IMG' && (!el.complete || !el.naturalWidth)) ||
+                el.getAttribute('aria-busy') === 'true'
+              ) || [...container.querySelectorAll('[aria-busy="true"], [role="progressbar"]')].length > 0;
+              const images = imageNodes.map(el => {
                 let src = el.currentSrc || el.src || el.getAttribute('src') || '';
+                let width = el.naturalWidth || el.width || el.clientWidth || 0;
+                let height = el.naturalHeight || el.height || el.clientHeight || 0;
                 if (el.tagName === 'CANVAS') {
                   try { src = el.toDataURL('image/png'); } catch (_) {}
                 } else if (el.tagName === 'IMG' && el.complete && el.naturalWidth) {
@@ -185,13 +193,16 @@ class BrowserBridge:
                   const match = el.style.backgroundImage.match(/url\(["']?(.*?)["']?\)/);
                   if (match) src = match[1];
                 }
-                return {src, alt: el.alt || el.getAttribute('aria-label') || ''};
-              }).filter(x => /^(https?:\/\/|data:image\/)/i.test(x.src));
+                return {src, alt: el.alt || el.getAttribute('aria-label') || '', width, height};
+              }).filter(x => x.width >= 160 && x.height >= 120 && /^(https?:\/\/|data:image\/)/i.test(x.src));
+              const generationBusy = busyText.test(container.innerText || '') ||
+                container.querySelector('[aria-busy="true"], [role="progressbar"]') !== null;
               return {
                 answer: cleaned.join('\\n'),
                 links: [...new Map(links.map(x => [x.url, x])).values()].slice(0, 30),
                 images: [...new Map(images.map(x => [x.src, x])).values()].slice(0, 12),
-                busy: busy.test(container.innerText || '')
+                busy: generationBusy || mediaPending,
+                mediaPending
               };
             }""",
             prompt,
@@ -204,6 +215,15 @@ class BrowserBridge:
         box.fill(prompt)
         box.press("Enter")
         deadline = time.monotonic() + 180
+        image_prompt = bool(
+            re.search(
+                r"\\b(?:draw|paint|generate|create)\\b|нарисуй|изобрази|сгенерируй|создай.{0,24}(?:картин|изображен)|картинк[уаи]",
+                prompt,
+                re.IGNORECASE,
+            )
+        )
+        image_wait_seconds = 75
+        image_wait_started = None
         last_snapshot = ""
         stable_since = None
         result: dict[str, Any] = {"answer": "", "links": [], "images": []}
@@ -223,15 +243,21 @@ class BrowserBridge:
                 ensure_ascii=False,
                 sort_keys=True,
             )
-            if snapshot == last_snapshot:
-                stable_since = stable_since or time.monotonic()
-                if time.monotonic() - stable_since >= 3:
-                    result = current
-                    break
-            else:
+            if snapshot != last_snapshot:
                 last_snapshot = snapshot
                 stable_since = None
                 result = current
+                continue
+            stable_since = stable_since or time.monotonic()
+            stable_for = time.monotonic() - stable_since
+            if image_prompt and not images:
+                image_wait_started = image_wait_started or time.monotonic()
+                if time.monotonic() - image_wait_started < image_wait_seconds:
+                    continue
+            if current.get("mediaPending") or stable_for < 3:
+                continue
+            result = current
+            break
         if not result.get("answer") and not result.get("images"):
             raise RuntimeError(
                 "Google AI Mode не вернул ответ за отведённое время. "
