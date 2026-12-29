@@ -105,7 +105,7 @@ def test_response_extractor_collects_answer_links_and_images():
     assert "!!mediaScope && (imageNodes.some(el =>" in source
     worker_source = inspect.getsource(remote_app.BrowserBridge._send_prompt_worker)
     downloader_source = inspect.getsource(remote_app.BrowserBridge._download_generated_image)
-    assert 'time.monotonic() + (15 if image_prompt else 180)' in worker_source
+    assert 'time.monotonic() + (20 if image_prompt else 180)' in worker_source
     assert 'self._download_generated_image(page, remaining_ms, prompt)' in worker_source
     assert 'browser.new_browser_cdp_session()' in downloader_source
     assert 'Browser.setDownloadBehavior' in downloader_source
@@ -265,7 +265,7 @@ def test_image_only_generation_waits_even_without_text(monkeypatch):
 
     with pytest.raises(RuntimeError, match="не успел подготовить и скачать"):
         bridge._send_prompt_worker("Нарисуй верблюда")
-    assert 14.5 <= clock[0] <= 15.5
+    assert 19.5 <= clock[0] <= 20.5
 
 def test_generated_image_is_returned_from_download_button(monkeypatch):
     class FakePage:
