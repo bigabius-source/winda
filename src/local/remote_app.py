@@ -196,21 +196,24 @@ class BrowserBridge:
                 }
                 return true;
               }) : [];
-              const mediaPending = imageNodes.some(el =>
-                (el.tagName === 'IMG' && (!el.complete || !el.naturalWidth)) ||
-                el.getAttribute('aria-busy') === 'true'
-              ) || [...(mediaScope || container).querySelectorAll('[aria-busy="true"], [role="progressbar"]')].length > 0;
+              const mediaPending = imageNodes.some(el => {
+                const source = el.getAttribute('src') || el.getAttribute('data-src') || el.currentSrc || '';
+                const hasUsableSource = /^(?:https?:\\/\\/|blob:|data:image\\/)/i.test(source) &&
+                  (!/^https?:\\/\\//i.test(source) || new URL(source).origin !== location.origin);
+                return (el.tagName === 'IMG' && hasUsableSource && (!el.complete || !el.naturalWidth)) ||
+                  el.getAttribute('aria-busy') === 'true';
+              }) || [...(mediaScope || container).querySelectorAll('[aria-busy="true"], [role="progressbar"]')].length > 0;
               const images = await Promise.all(imageNodes.map(async el => {
                 const rawSrc = el.getAttribute('src') || '';
-                let src = rawSrc;
+                let src = /^(?:https?:\\/\\/|blob:|data:image\\/)/i.test(rawSrc) ? rawSrc : '';
                 const width = el.naturalWidth || el.width || el.clientWidth || 0;
                 const height = el.naturalHeight || el.height || el.clientHeight || 0;
                 if (el.tagName === 'CANVAS') {
                   try { src = el.toDataURL('image/png'); } catch (_) {}
                 } else if (el.tagName === 'IMG') {
                   if (!src && /^(?:https?:\\/\\/|blob:|data:image\\/)/i.test(el.currentSrc || '')) src = el.currentSrc;
-                  if (!src && el.getAttribute('data-src')) src = el.getAttribute('data-src');
-                  if (!src && el.getAttribute('srcset')) src = el.currentSrc || '';
+                  if (!src && /^(?:https?:\\/\\/|blob:|data:image\\/)/i.test(el.getAttribute('data-src') || '')) src = el.getAttribute('data-src');
+                  if (!src && el.getAttribute('srcset') && /^(?:https?:\\/\\/|blob:|data:image\\/)/i.test(el.currentSrc || '')) src = el.currentSrc;
                   if (/^blob:/i.test(src)) {
                     try {
                       const blob = await fetch(src).then(response => response.blob());
