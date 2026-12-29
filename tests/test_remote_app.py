@@ -1,4 +1,5 @@
 """Tests for the lightweight Windows LAN bridge."""
+import asyncio
 import inspect
 import json
 from pathlib import Path
@@ -62,18 +63,19 @@ def test_login_and_chat_sections_respect_hidden_attribute():
 
 
 def test_chat_page_renders_links_and_images_as_separate_media():
-    assert 'd.links?.length' in remote_app._PAGE
+    assert 'result.links?.length' in remote_app._PAGE
     assert 'link.href=item.url' in remote_app._PAGE
-    assert 'd.images?.length' in remote_app._PAGE
+    assert 'result.images?.length' in remote_app._PAGE
     assert '.images img{display:block;width:auto;height:auto;max-width:100%;max-height:none' in remote_app._PAGE
-    assert remote_app._PAGE.index('if(d.images?.length)') < remote_app._PAGE.index('if(d.links?.length)')
-    assert 'd.linksTitle||"Ссылки"' in remote_app._PAGE
+    assert remote_app._PAGE.index('if(result.images?.length)') < remote_app._PAGE.index('if(result.links?.length)')
+    assert 'fetch("/api/chat/stream"' in remote_app._PAGE
+    assert 'reader.read()' in remote_app._PAGE
 
 
 def test_chat_page_shows_animated_thinking_indicator():
     assert '.thinking-dots i' in remote_app._PAGE
     assert '@keyframes winda-pulse' in remote_app._PAGE
-    assert 'Думаю…' in remote_app._PAGE
+    assert 'Gemma анализирует запрос…' in remote_app._PAGE
     assert 'thinking.setAttribute("role","status")' in remote_app._PAGE
     assert 'thinking.setAttribute("aria-live","polite")' in remote_app._PAGE
 
@@ -424,3 +426,31 @@ def test_chat_request_rejects_more_than_eight_history_messages():
             prompt="Продолжи",
             history=[{"role": "user", "content": str(index)} for index in range(9)],
         )
+
+
+def test_chat_stream_endpoint_emits_ndjson_events(monkeypatch):
+    class FakeAgent:
+        def process(self, prompt, history, on_event):
+            assert prompt == "Потоковый запрос"
+            assert history == []
+            on_event({"type": "status", "message": "Gemma анализирует запрос…"})
+            on_event({"type": "delta", "content": "Готово."})
+            return {"answer": "Готово.", "links": [], "images": [], "url": ""}
+
+    monkeypatch.setattr(remote_app, "_authorize", lambda _pin: None)
+    monkeypatch.setattr(remote_app, "ollama_agent", FakeAgent())
+    response = asyncio.run(
+        remote_app.chat_stream(remote_app.ChatRequest(prompt="Потоковый запрос"), "12345678")
+    )
+
+    async def read_stream():
+        chunks = []
+        async for chunk in response.body_iterator:
+            chunks.append(chunk.decode("utf-8") if isinstance(chunk, bytes) else str(chunk))
+        return "".join(chunks)
+
+    body = asyncio.run(read_stream())
+    assert response.media_type == "application/x-ndjson"
+    assert '"type": "delta"' in body
+    assert '"type": "result"' in body
+    assert '"answer": "Готово."' in body
