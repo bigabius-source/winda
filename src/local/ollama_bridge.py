@@ -124,9 +124,24 @@ class OllamaBridge:
                 target.append(item)
                 known.add(item.get(key))
 
-    def process(self, prompt: str) -> dict[str, Any]:
+    def process(
+        self,
+        prompt: str,
+        history: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
+        # Accept only plain user/assistant turns from the current browser session.
+        # Never let a client inject system/tool messages into the model context.
+        prior_messages = [
+            {"role": item["role"], "content": item["content"][:8000]}
+            for item in (history or [])[-8:]
+            if isinstance(item, dict)
+            and item.get("role") in {"user", "assistant"}
+            and isinstance(item.get("content"), str)
+            and item["content"].strip()
+        ]
         messages: list[dict[str, Any]] = [
             {"role": "system", "content": self.system_prompt},
+            *prior_messages,
             {"role": "user", "content": prompt},
         ]
         images: list[dict[str, Any]] = []
