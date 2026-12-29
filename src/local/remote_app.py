@@ -175,36 +175,70 @@ class BrowserBridge:
                 title: (a.innerText || a.getAttribute('aria-label') || '').trim(),
                 url: a.href
               })).filter(x => x.title && /^https?:\/\//i.test(x.url));
-              const imageNodes = [...container.querySelectorAll('img, [role="img"], canvas, [style*="background-image"]')].filter(el => {
+              const expectsGeneratedImage = /\b(?:draw|paint)\b|\b(?:generate|create)\b.{0,30}\b(?:image|picture|illustration)\b|нарисуй|изобрази|сгенерируй|создай.{0,24}(?:картин|изображен)/i.test(prompt);
+              let mediaScope = container;
+              if (expectsGeneratedImage) {
+                const label = [...container.querySelectorAll('*')].find(el =>
+                  /^Вот сгенерированное изображение\.?$/i.test((el.innerText || '').trim())
+                );
+                const download = container.querySelector('button[aria-label*="Скачать это изображение, сгенерированное ИИ"]');
+                let common = label;
+                while (common && download && !common.contains(download)) common = common.parentElement;
+                mediaScope = common && container.contains(common) ? common : null;
+              }
+              const imageSelector = 'img, [role="img"], canvas, [style*="background-image"]';
+              const imageNodes = mediaScope ? [...mediaScope.querySelectorAll(imageSelector)].filter(el => {
                 const rect = el.getBoundingClientRect();
-                return rect.width >= 160 && rect.height >= 120;
-              });
+                if (rect.width < 160 || rect.height < 120) return false;
+                if (expectsGeneratedImage) {
+                  const alt = (el.alt || el.getAttribute('aria-label') || '').toLowerCase();
+                  return /изображение, сгенерированное ии|ai[- ]generated image/.test(alt);
+                }
+                return true;
+              }) : [];
               const mediaPending = imageNodes.some(el =>
                 (el.tagName === 'IMG' && (!el.complete || !el.naturalWidth)) ||
                 el.getAttribute('aria-busy') === 'true'
-              ) || [...container.querySelectorAll('[aria-busy="true"], [role="progressbar"]')].length > 0;
-              const images = imageNodes.map(el => {
-                let src = el.currentSrc || el.src || el.getAttribute('src') || '';
-                let width = el.naturalWidth || el.width || el.clientWidth || 0;
-                let height = el.naturalHeight || el.height || el.clientHeight || 0;
+              ) || [...(mediaScope || container).querySelectorAll('[aria-busy="true"], [role="progressbar"]')].length > 0;
+              const images = await Promise.all(imageNodes.map(async el => {
+                const rawSrc = el.getAttribute('src') || '';
+                let src = rawSrc;
+                const width = el.naturalWidth || el.width || el.clientWidth || 0;
+                const height = el.naturalHeight || el.height || el.clientHeight || 0;
                 if (el.tagName === 'CANVAS') {
                   try { src = el.toDataURL('image/png'); } catch (_) {}
-                } else if (el.tagName === 'IMG' && el.complete && el.naturalWidth) {
-                  try {
-                    const canvas = document.createElement('canvas');
-                    canvas.width = el.naturalWidth;
-                    canvas.height = el.naturalHeight;
-                    canvas.getContext('2d').drawImage(el, 0, 0);
-                    const data = canvas.toDataURL('image/png');
-                    if (data.length < 12000000) src = data;
-                  } catch (_) {}
+                } else if (el.tagName === 'IMG') {
+                  if (!src && el.getAttribute('data-src')) src = el.getAttribute('data-src');
+                  if (!src && el.getAttribute('srcset')) src = el.currentSrc || '';
+                  if (/^blob:/i.test(src)) {
+                    try {
+                      const blob = await fetch(src).then(response => response.blob());
+                      src = await new Promise((resolve, reject) => {
+                        const reader = new FileReader();
+                        reader.onload = () => resolve(reader.result);
+                        reader.onerror = reject;
+                        reader.readAsDataURL(blob);
+                      });
+                    } catch (_) {}
+                  } else if (/^https?:\/\//i.test(src) && el.complete && el.naturalWidth) {
+                    try {
+                      const canvas = document.createElement('canvas');
+                      canvas.width = el.naturalWidth;
+                      canvas.height = el.naturalHeight;
+                      canvas.getContext('2d').drawImage(el, 0, 0);
+                      const data = canvas.toDataURL('image/png');
+                      if (data.length < 12000000) src = data;
+                    } catch (_) {}
+                  }
                 }
                 if (!src && el.style.backgroundImage) {
                   const match = el.style.backgroundImage.match(/url\(["']?(.*?)["']?\)/);
                   if (match) src = match[1];
                 }
-                return {src, alt: el.alt || el.getAttribute('aria-label') || '', width, height};
-              }).filter(x => x.width >= 160 && x.height >= 120 && /^(https?:\/\/|data:image\/)/i.test(x.src));
+                const usable = /^(?:https?:\/\/|data:image\/)/i.test(src) &&
+                  (!/^https?:\/\//i.test(src) || new URL(src).origin !== location.origin);
+                return {src: usable ? src : '', alt: el.alt || el.getAttribute('aria-label') || '', width, height};
+              })).then(items => items.filter(x => x.src && x.width >= 160 && x.height >= 120));
               const generationBusy = busyText.test(container.innerText || '') ||
                 container.querySelector('[aria-busy="true"], [role="progressbar"]') !== null;
               return {
