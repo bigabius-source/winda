@@ -2,23 +2,26 @@
 
 from __future__ import annotations
 
+import asyncio
 import base64
 import hmac
 import json
 import mimetypes
 import os
+import queue
 import re
 import secrets
 import shutil
 import socket
 import tempfile
+import threading
 import time
 from pathlib import Path
 from contextlib import asynccontextmanager
 from typing import Any
 
 from fastapi import FastAPI, Header, HTTPException
-from fastapi.responses import HTMLResponse
+from fastapi.responses import HTMLResponse, StreamingResponse
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 from local.ollama_bridge import OllamaBridge
@@ -624,6 +627,48 @@ async def chat(
         raise HTTPException(status_code=503, detail=str(exc)) from exc
 
 
+@app.post("/api/chat/stream")
+async def chat_stream(
+    payload: ChatRequest,
+    x_winda_pin: str | None = Header(default=None),
+) -> StreamingResponse:
+    _authorize(x_winda_pin)
+    prompt = payload.prompt.strip()
+    if not prompt:
+        raise HTTPException(status_code=422, detail="Введите текст запроса.")
+
+    events: queue.Queue[dict[str, Any] | None] = queue.Queue()
+
+    def run_request() -> None:
+        try:
+            result = ollama_agent.process(prompt, payload.history, on_event=events.put)
+            events.put({"type": "result", "data": result})
+        except RuntimeError as exc:
+            events.put({"type": "error", "detail": str(exc)})
+        except Exception:
+            events.put({
+                "type": "error",
+                "detail": "Внутренняя ошибка Winda при обработке запроса.",
+            })
+        finally:
+            events.put(None)
+
+    threading.Thread(target=run_request, name="winda-chat-stream", daemon=True).start()
+
+    async def stream_events():
+        while True:
+            event = await asyncio.to_thread(events.get)
+            if event is None:
+                break
+            yield json.dumps(event, ensure_ascii=False) + "\\n"
+
+    return StreamingResponse(
+        stream_events(),
+        media_type="application/x-ndjson",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
 _PAGE = r"""<!doctype html>
 <html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="theme-color" content="#111827"><title>Winda</title>
@@ -651,7 +696,115 @@ const $=id=>document.getElementById(id);let pin=sessionStorage.getItem("winda-pi
 function showChat(){ $("login").hidden=true;$("chat").hidden=false; }
 if(pin)showChat();
 $("loginBtn").onclick=async()=>{try{let r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pin:$("pin").value})});if(!r.ok)throw Error("Неверный PIN");pin=$("pin").value;sessionStorage.setItem("winda-pin",pin);showChat();}catch(e){$("error").textContent=e.message}};
-$("form").onsubmit=async e=>{e.preventDefault();let q=$("prompt").value.trim();if(!q)return;let b=$("send");b.disabled=true;$("error2").textContent="";let u=document.createElement("div");u.className="msg user";u.textContent=q;$("messages").append(u);$("prompt").value="";let a=document.createElement("div");a.className="msg assistant";let thinking=document.createElement("span");thinking.className="thinking";thinking.setAttribute("role","status");thinking.setAttribute("aria-live","polite");thinking.innerHTML='<span class="thinking-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>Думаю…</span>';a.append(thinking);$("messages").append(a);a.scrollIntoView({behavior:"smooth"});try{let r=await fetch("/api/chat",{method:"POST",headers:{"Content-Type":"application/json","X-Winda-Pin":pin},body:JSON.stringify({prompt:q,history:history.slice(-8)})});let body=await r.text();let d;try{d=JSON.parse(body)}catch(_){throw Error("Сервер Winda вернул не JSON ("+r.status+"): "+body.slice(0,300))}if(!r.ok)throw Error(d.detail||"Ошибка запроса");a.textContent=d.answer||"Пустой ответ";history.push({role:"user",content:q},{role:"assistant",content:d.answer||""});history=history.slice(-8);if(d.images?.length){let wrap=document.createElement("div");wrap.className="images";for(let im of d.images){let el=document.createElement("img");el.src=im.src;el.alt=im.alt;wrap.append(el)}a.append(wrap)}if(d.links?.length){let links=document.createElement("div");links.className="links";let heading=document.createElement("strong");heading.textContent=d.linksTitle||"Ссылки";links.append(heading);for(let item of d.links){let link=document.createElement("a");link.href=item.url;link.target="_blank";link.rel="noopener noreferrer";link.textContent=item.title;links.append(link)}a.append(links)}}catch(err){a.textContent="Ошибка: "+err.message;if(String(err.message).includes("PIN")){sessionStorage.removeItem("winda-pin");$("chat").hidden=true;$("login").hidden=false}}finally{b.disabled=false;a.scrollIntoView({behavior:"smooth"})}};
+$("form").onsubmit=async e=>{
+  e.preventDefault();
+  let q=$("prompt").value.trim();
+  if(!q)return;
+  let b=$("send");
+  b.disabled=true;
+  $("error2").textContent="";
+  let u=document.createElement("div");
+  u.className="msg user";
+  u.textContent=q;
+  $("messages").append(u);
+  $("prompt").value="";
+  let a=document.createElement("div");
+  a.className="msg assistant";
+  let thinking=document.createElement("span");
+  thinking.className="thinking";
+  thinking.setAttribute("role","status");
+  thinking.setAttribute("aria-live","polite");
+  thinking.innerHTML='<span class="thinking-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>Gemma анализирует запрос…</span>';
+  let answerText=document.createElement("div");
+  a.append(thinking,answerText);
+  $("messages").append(a);
+  a.scrollIntoView({behavior:"smooth"});
+  try{
+    let r=await fetch("/api/chat/stream",{
+      method:"POST",
+      headers:{"Content-Type":"application/json","X-Winda-Pin":pin},
+      body:JSON.stringify({prompt:q,history:history.slice(-8)})
+    });
+    if(!r.ok){
+      let body=await r.text();
+      let detail=body;
+      try{detail=JSON.parse(body).detail||body}catch(_){}
+      throw Error(detail||"Ошибка запроса");
+    }
+    if(!r.body)throw Error("Браузер не поддерживает потоковый ответ.");
+    let reader=r.body.getReader();
+    let decoder=new TextDecoder();
+    let pending="";
+    let result=null;
+    const handleLine=line=>{
+      if(!line.trim())return;
+      let event=JSON.parse(line);
+      if(event.type==="status"){
+        thinking.lastElementChild.textContent=event.message;
+      }else if(event.type==="reset"){
+        answerText.textContent="";
+        thinking.hidden=false;
+      }else if(event.type==="delta"){
+        thinking.hidden=true;
+        answerText.textContent+=event.content;
+      }else if(event.type==="result"){
+        result=event.data;
+      }else if(event.type==="error"){
+        throw Error(event.detail||"Ошибка обработки запроса");
+      }
+    };
+    while(true){
+      let {value,done}=await reader.read();
+      pending+=decoder.decode(value||new Uint8Array(),{stream:!done});
+      let lines=pending.split("\\n");
+      pending=lines.pop();
+      for(let line of lines)handleLine(line);
+      if(done)break;
+    }
+    if(pending.trim())handleLine(pending);
+    if(!result)throw Error("Поток завершился без итогового ответа Gemma.");
+    answerText.textContent=result.answer||"Пустой ответ";
+    history.push({role:"user",content:q},{role:"assistant",content:result.answer||""});
+    history=history.slice(-8);
+    if(result.images?.length){
+      let wrap=document.createElement("div");
+      wrap.className="images";
+      for(let im of result.images){
+        let el=document.createElement("img");
+        el.src=im.src;
+        el.alt=im.alt;
+        wrap.append(el);
+      }
+      a.append(wrap);
+    }
+    if(result.links?.length){
+      let links=document.createElement("div");
+      links.className="links";
+      let heading=document.createElement("strong");
+      heading.textContent="Ссылки";
+      links.append(heading);
+      for(let item of result.links){
+        let link=document.createElement("a");
+        link.href=item.url;
+        link.target="_blank";
+        link.rel="noopener noreferrer";
+        link.textContent=item.title;
+        links.append(link);
+      }
+      a.append(links);
+    }
+  }catch(err){
+    a.textContent="Ошибка: "+err.message;
+    if(String(err.message).includes("PIN")){
+      sessionStorage.removeItem("winda-pin");
+      $("chat").hidden=true;
+      $("login").hidden=false;
+    }
+  }finally{
+    b.disabled=false;
+    a.scrollIntoView({behavior:"smooth"});
+  }
+};
 $("prompt").addEventListener("keydown",e=>{if(e.key==="Enter"&&!e.shiftKey){e.preventDefault();$("form").requestSubmit()}});
 </script></body></html>"""
 
