@@ -1,5 +1,10 @@
 # PyInstaller onedir bundle for the complete Winda runtime.
 # Build from the repository root: pyinstaller --clean --noconfirm scripts/windows/WindaApp.spec
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path.cwd() / "src"))
+
 from PyInstaller.utils.hooks import collect_all
 
 datas = []
