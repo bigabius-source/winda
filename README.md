@@ -12,7 +12,7 @@ Ollama and the AI models remain separate prerequisites.
 
 [Windows installation and update guide](GETTING_STARTED.md)
 
-Privacy-first local AI assistant. Gemma 4 runs on-device via [Ollama](https://ollama.com), and conversation history and memory stay local. When you use web search or fetch, the search query is sent to Google or the configured local SearXNG instance (which may contact its upstream engines), and requested URLs are fetched from their hosts.
+Privacy-first local AI assistant. Gemma 4 runs on-device via [Ollama](https://ollama.com), and conversation history and memory stay local. When you use web search or fetch, the query is sent to Google first and, if needed, to the built-in DDGS metasearch fallback or an explicitly configured SearXNG instance. Requested URLs are fetched from their hosts.
 
 Gemma is the orchestrator. It receives the raw user query and the full conversation history, then decides natively whether to search the web, recall episodic memory, fetch a URL, consult the document library, or answer directly. LoCAL2 provides the tools, memory infrastructure, quality-scoring loop, and observability layer — not the orchestration.
 
@@ -50,7 +50,7 @@ analyses, and results are not included in this public repository.
 
 **Full observability.** Thinking tokens, tool calls, memory retrievals, state machine transitions, and token counts are first-class visible artifacts in the UI — not stripped or discarded.
 
-**Google web search.** The default provider uses an installed, visible Chrome/Edge/Chromium browser over local CDP to read Google results without an API key. If Google requests CAPTCHA, sign-in, or a consent choice, Winda attempts to restore and focus its browser window, then waits for you to complete it; desktop operating systems may prevent automatic foreground activation, so you may need to switch to the Winda browser manually. The same search then resumes. The dedicated browser profile persists between Winda runs, so you can sign in once and reuse that session. Google may still request verification. By default, Winda uses Google for the first search in each user request and routes additional searches in that request through the configured local SearXNG instance. Start that fallback with `local2 searxng up` (Docker Desktop required); Google-only searches do not require Docker. If Google fails, Winda tries SearXNG after any manual CAPTCHA/sign-in/consent step.
+**Google web search.** The default provider uses an installed, visible Chrome/Edge/Chromium browser over local CDP to read Google results without an API key. Winda opens the requested Google search URL directly in its dedicated browser profile. If Google requests CAPTCHA, sign-in, or consent, complete it in the visible browser; the same search then resumes. The profile persists between runs. Winda uses Google for one search per user request; additional searches and Google failures use the built-in DDGS metasearch fallback, which requires no local server or API key. SearXNG remains an optional alternative when explicitly configured.
 
 ---
 
@@ -58,7 +58,7 @@ analyses, and results are not included in this public repository.
 
 | Feature | Notes |
 |---|---|
-| Web search + fetch | Google via visible system browser + CDP (no API key; manual CAPTCHA handoff); optional SearXNG; Gemma fetches URLs selectively |
+| Web search + fetch | Google via visible system browser + CDP; built-in DDGS backup; optional SearXNG; Gemma fetches URLs selectively |
 | Episodic memory | Auto-ingested per turn; critic-scored; score-weighted retrieval |
 | Pinned user facts | `remember_this` stores persistent facts always injected into context |
 | Document library (RAG) | Multi-collection ChromaDB; routed through an LLM-powered LibraryAgentTool |

@@ -112,10 +112,16 @@ Controls WebSearchTool.
 
 | Key | Default | Description |
 |---|---|---|
-| `provider` | `searxng` | Backend: `searxng`, `brave`, or `tavily` |
-| `searxng_url` | `http://localhost:8080` | SearXNG instance URL |
+| `provider` | `noapi_google` | Primary backend: visible Google browser, `ddgs`, `searxng`, or `mock` |
+| `google_searches_per_query` | `1` | Google searches allowed per user request; later searches use the fallback |
+| `fallback_provider` | `ddgs` | Backup backend: built-in DDGS metasearch or explicitly configured SearXNG |
+| `fallback_timeout` | `12` | DDGS fallback timeout (seconds) |
+| `ddgs_backend` | `auto` | DDGS metasearch backend selection |
+| `ddgs_region` | `ru-ru` | Search locale for DDGS |
+| `searxng_url` | `http://localhost:8080` | SearXNG URL; used only when selected as fallback/provider |
 | `max_results` | `5` | Number of results to return |
-| `timeout` | `10` | HTTP request timeout (seconds) |
+| `timeout` | `30` | Google navigation / SearXNG HTTP timeout (seconds) |
+| `manual_captcha_timeout` | `120` | Maximum wait for Google CAPTCHA, sign-in, or consent completion (seconds) |
 | `description` | see file | Tool schema description injected into Gemma's tool registry |
 | `param_query` | see file | Parameter description for the `query` field |
 

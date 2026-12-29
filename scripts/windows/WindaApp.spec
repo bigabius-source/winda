@@ -27,6 +27,7 @@ for package in (
     "yaml",
     "bs4",
     "pypdf",
+    "ddgs",
     "multipart",
 ):
     package_datas, package_binaries, package_hiddenimports = collect_all(package)

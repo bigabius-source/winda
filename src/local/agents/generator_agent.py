@@ -773,7 +773,12 @@ class GeneratorAgent(BaseAgent):
                 timeout = max(
                     timeout,
                     _positive_float(search_cfg.get("timeout", 30), 30.0)
-                    + _positive_float(search_cfg.get("manual_captcha_timeout", 300), 300.0)
+                    + _positive_float(search_cfg.get("manual_captcha_timeout", 120), 120.0)
+                    + (
+                        _positive_float(search_cfg.get("timeout", 30), 30.0)
+                        if search_cfg.get("fallback_provider", "ddgs") == "searxng"
+                        else _positive_float(search_cfg.get("fallback_timeout", 12), 12.0)
+                    )
                     + 30.0,
                 )
         return timeout

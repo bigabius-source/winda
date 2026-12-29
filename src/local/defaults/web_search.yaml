@@ -1,20 +1,25 @@
 id: web_search_tool
 critique_rubric_name: "style"
 critique_priority: 10
-provider: noapi_google    # noapi_google | google_browser | searxng | mock
-searxng_url: http://127.0.0.1:8080
+provider: noapi_google    # noapi_google | google_browser | ddgs | searxng | mock
+searxng_url: http://127.0.0.1:8080  # Used only when fallback_provider is explicitly set to searxng
+fallback_provider: ddgs
+fallback_timeout: 12
+ddgs_backend: auto
+ddgs_region: ru-ru
 max_results: 5
 timeout: 30
-manual_captcha_timeout: 300
-google_searches_per_query: 1  # Google searches per user request; additional searches use SearXNG
+manual_captcha_timeout: 120
+google_searches_per_query: 1  # One visible Google search per user request; later calls use the backup
 
 description: |
-  Search Google first for current information. Within one user request, use
-  Google for the first configured number of searches, then use the local SearXNG
-  instance for additional searches. If Google fails, automatically try SearXNG.
-  If Google requests a CAPTCHA, a visible browser window opens; complete it there
-  and the same search continues before fallback is considered. Use web_fetch to
-  retrieve the full content of a specific result.
+  Search Google first in the visible Winda browser. Use one Google search per
+  user request; later searches and Google failures use the built-in DDGS metasearch
+  fallback, which does not require a separate local server or API key. SearXNG
+  remains available only when explicitly selected as the fallback provider.
+  If Google requests a CAPTCHA or consent choice, complete it in the visible
+  browser; the wait is bounded and then the backup search is attempted. Use
+  web_fetch to retrieve the full content of a specific result.
 
 param_query: |
   The search query string. Be concise and specific.
@@ -24,9 +29,9 @@ schema:
   function:
     name: web_search
     description: |
-      Search Google first, then use SearXNG for additional searches within the
-      same user request or as a fallback if Google is unavailable. If a manual
-      CAPTCHA is required, wait for the user to complete it in the visible browser.
+      Search Google first, then use the built-in DDGS backup for additional
+      searches within the same user request or if Google is unavailable. If a
+      manual CAPTCHA is required, wait briefly for the user in the visible browser.
     parameters:
       type: object
       properties:

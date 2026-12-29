@@ -52,11 +52,12 @@ separate Python installation.
 Uninstalling Winda does not require deleting the data directory; remove it
 manually only if you intentionally want to erase local Winda data.
 
-## Optional SearXNG fallback
+## Web search fallback
 
-Google search works without Docker or an API key. SearXNG is optional and can
-provide additional search capacity or fallback. It requires Docker Desktop and
-can be configured separately.
+Google is the primary search provider and uses the visible Chrome or Edge browser.
+Winda includes a DDGS metasearch backup for additional searches or when Google is
+unavailable; it does not require Docker, a local server, or an API key. SearXNG is
+still available as an optional alternative, but must be explicitly configured.
 
 ## Troubleshooting
 

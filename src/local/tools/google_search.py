@@ -248,7 +248,7 @@ def _stop_browser() -> None:
 atexit.register(_stop_browser)
 
 
-def _browser_endpoint(timeout: float = 12.0) -> str:
+def _browser_endpoint(timeout: float = 12.0, initial_url: str = "about:blank") -> str:
     global _PROCESS, _PORT, _PID
     with _PROCESS_LOCK:
         if _PROCESS is not None and _PROCESS.poll() is not None:
@@ -314,7 +314,7 @@ def _browser_endpoint(timeout: float = 12.0) -> str:
                 "--no-first-run",
                 "--no-default-browser-check",
                 "--new-window",
-                "about:blank",
+                initial_url,
             ]
             kwargs = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL,
                       "stderr": subprocess.DEVNULL, "close_fds": True}
@@ -587,7 +587,7 @@ def _raise_if_cancelled(cancel_event) -> None:
 
 
 async def _search_google_async(query: str, max_results: int, timeout: float,
-                               captcha_timeout: float = 300, on_captcha=None,
+                               captcha_timeout: float = 120, on_captcha=None,
                                cancel_event=None) -> str:
     _raise_if_cancelled(cancel_event)
     try:
@@ -595,10 +595,12 @@ async def _search_google_async(query: str, max_results: int, timeout: float,
     except ImportError as exc:
         raise RuntimeError("Google Search requires the Playwright Python package.") from exc
 
-    endpoint = await asyncio.to_thread(_browser_endpoint)
-    _raise_if_cancelled(cancel_event)
     params = urlencode({"q": query, "num": max(10, max_results + 5), "hl": "en"})
     search_url = f"https://www.google.com/search?{params}"
+    # Open the requested Google URL as the browser's initial page instead of
+    # exposing a blank window while the CDP client is being attached.
+    endpoint = await asyncio.to_thread(_browser_endpoint, 12.0, search_url)
+    _raise_if_cancelled(cancel_event)
     page_deadline = time.monotonic() + max(5.0, timeout)
     captcha_deadline = None
     async with async_playwright() as playwright:
@@ -618,9 +620,13 @@ async def _search_google_async(query: str, max_results: int, timeout: float,
                 try:
                     await page.goto(
                         search_url,
-                        wait_until="domcontentloaded",
-                        timeout=max(1000, int((page_deadline - time.monotonic()) * 1000)),
+                        wait_until="commit",
+                        timeout=min(15000, max(5000, int((page_deadline - time.monotonic()) * 1000))),
                     )
+                    logger.info("Google navigation committed: url=%s", page.url)
+                    # Focusing about:blank before navigation does not guarantee that
+                    # the newly navigated search tab remains the foreground window.
+                    await _bring_browser_to_front(page, browser)
                 except Exception as navigation_error:
                     # A slow CAPTCHA/interstitial can time out navigation while
                     # still leaving a usable challenge page in the browser.
@@ -629,7 +635,9 @@ async def _search_google_async(query: str, max_results: int, timeout: float,
                     except Exception:
                         raise navigation_error
                     if not _google_intervention_status(page.url, initial_html):
-                        raise navigation_error
+                        raise RuntimeError(
+                            f"Google navigation failed at {page.url or 'about:blank'}: {navigation_error}"
+                        ) from navigation_error
                 _raise_if_cancelled(cancel_event)
                 while True:
                     _raise_if_cancelled(cancel_event)
@@ -686,7 +694,10 @@ async def _search_google_async(query: str, max_results: int, timeout: float,
                     if await page.locator("#search").count():
                         break
                     if time.monotonic() >= page_deadline:
-                        raise TimeoutError("Google did not load a searchable results page.")
+                        raise TimeoutError(
+                            "Google did not load a searchable results page; "
+                            f"the visible browser is at {page.url or 'about:blank'}."
+                        )
                     await asyncio.sleep(0.5)
 
                 _raise_if_cancelled(cancel_event)
@@ -756,11 +767,27 @@ async def _search_google_async(query: str, max_results: int, timeout: float,
                 logger.debug("Leaving the Winda Google search tab open.")
         finally:
             # Disconnect the CDP client only; do not close the user's browser process.
-            await browser.close()
+            try:
+                await asyncio.wait_for(browser.close(), timeout=5.0)
+            except asyncio.TimeoutError:
+                logger.warning("Timed out disconnecting the Google CDP browser session.")
+
+
+async def _search_google_with_deadline(*args) -> str:
+    """Put a hard ceiling around navigation, manual verification, and cleanup."""
+    navigation_timeout = max(5.0, float(args[2]))
+    captcha_timeout = max(1.0, float(args[3]))
+    total_budget = navigation_timeout + captcha_timeout + 20.0
+    try:
+        return await asyncio.wait_for(_search_google_async(*args), timeout=total_budget)
+    except asyncio.TimeoutError as exc:
+        raise TimeoutError(
+            f"Google search exceeded its {total_budget:.0f}s safety deadline."
+        ) from exc
 
 
 def google_search(query: str, max_results: int = 5, timeout: float = 30,
-                  captcha_timeout: float = 300, on_captcha=None, cancel_event=None) -> str:
+                  captcha_timeout: float = 120, on_captcha=None, cancel_event=None) -> str:
     """Search Google; pause for manual CAPTCHA completion when needed."""
     query = query.strip()
     if not query:
@@ -772,7 +799,7 @@ def google_search(query: str, max_results: int = 5, timeout: float = 30,
         try:
             asyncio.get_running_loop()
         except RuntimeError:
-            return asyncio.run(_search_google_async(*args))
+            return asyncio.run(_search_google_with_deadline(*args))
         # Preserve the synchronous tool API when called from an async host.
         with ThreadPoolExecutor(max_workers=1, thread_name_prefix="google-search") as pool:
-            return pool.submit(lambda: asyncio.run(_search_google_async(*args))).result()
+            return pool.submit(lambda: asyncio.run(_search_google_with_deadline(*args))).result()

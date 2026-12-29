@@ -15,6 +15,8 @@ def _make_tool(provider="mock") -> WebSearchTool:
         mock_cfg.return_value = {
             "provider": provider,
             "searxng_url": "http://localhost:8080",
+            "fallback_provider": "ddgs",
+            "fallback_timeout": 12,
             "max_results": 3,
             "timeout": 5,
         }
@@ -200,7 +202,7 @@ class TestHandleRequest:
         }
         with patch("local.tools.web_search_tool.get_config", return_value=config), patch(
             "local.tools.google_search.google_search", return_value="Google result"
-        ) as google, patch.object(tool, "_searxng_search", return_value="SearXNG result") as searxng:
+        ) as google, patch.object(tool, "_fallback_search", return_value="DDGS result") as fallback:
             for n in range(2):
                 envelope = _make_request_envelope(
                     f"query {n}", correlation_id=f"tool-call-{n}", query_id="same-user-turn"
@@ -208,7 +210,7 @@ class TestHandleRequest:
                 tool._active_query_id = "same-user-turn"
                 tool._handle_request(envelope)
         google.assert_called_once()
-        searxng.assert_called_once_with("query 1")
+        fallback.assert_called_once_with("query 1")
 
     def test_settings_are_refreshed_before_request(self):
         tool = _make_tool(provider="mock")
@@ -278,13 +280,15 @@ class TestHandleRequest:
             "max_results": "bad",
             "timeout": 0,
             "manual_captcha_timeout": "bad",
+            "fallback_timeout": "bad",
             "google_searches_per_query": "bad",
         }), patch("local.tools.base_tool.make_participant_bus", return_value=(MagicMock(), MagicMock())):
             tool = WebSearchTool()
         assert tool._max_results == 5
         assert tool._timeout == 30.0
-        assert tool._captcha_timeout == 300.0
+        assert tool._captcha_timeout == 120.0
         assert tool._google_searches_per_query == 1
+        assert tool._fallback_timeout == 12
 
     def test_searxng_reports_engine_failures_even_when_some_results_exist(self):
         tool = _make_tool(provider="searxng")
@@ -320,6 +324,32 @@ class TestHandleRequest:
         result_env = tool._pub.publish.call_args[0][0]
         assert result_env.result == "[error: web_search requires a non-empty query]"
 
+    def test_ddgs_search_formats_and_limits_results(self):
+        tool = _make_tool(provider="ddgs")
+        results = [
+            {"title": "First", "href": "https://one.example", "body": "Snippet one"},
+            {"title": "Second", "href": "https://two.example", "body": "Snippet two"},
+            {"title": "Third", "href": "https://three.example", "body": "Snippet three"},
+            {"title": "Invalid", "href": "javascript:alert(1)", "body": "ignored"},
+        ]
+        with patch("ddgs.DDGS") as ddgs:
+            ddgs.return_value.text.return_value = results
+            result = tool._ddgs_search("query")
+        ddgs.assert_called_once_with(timeout=12)
+        ddgs.return_value.text.assert_called_once_with(
+            "query", region="ru-ru", safesearch="moderate",
+            max_results=3, backend="auto",
+        )
+        assert "First" in result and "Second" in result and "Third" in result
+        assert "Invalid" not in result
+
+    def test_ddgs_empty_results_are_reported_as_failure(self):
+        tool = _make_tool(provider="ddgs")
+        with patch("ddgs.DDGS") as ddgs:
+            ddgs.return_value.text.return_value = []
+            with pytest.raises(RuntimeError, match="no usable search results"):
+                tool._ddgs_search("query")
+
     def test_unknown_provider_raises(self):
         tool = _make_tool()
         tool._provider = "unknown_provider"
@@ -339,16 +369,16 @@ class TestGoogleProvider:
             return_value="Google results",
         ) as google_search:
             result = tool._search("latest Ollama release", query_id="query-1")
-        google_search.assert_called_once_with("latest Ollama release", 3, 5, 300, None, cancel_event=None)
+        google_search.assert_called_once_with("latest Ollama release", 3, 5, 120, None, cancel_event=None)
         assert result == "Google results"
 
-    def test_missing_query_id_uses_searxng_instead_of_unlimited_google(self):
+    def test_missing_query_id_uses_backup_instead_of_unlimited_google(self):
         tool = _make_tool(provider="noapi_google")
-        with patch.object(tool, "_searxng_search", return_value="backup") as searxng, patch(
+        with patch.object(tool, "_fallback_search", return_value="backup") as fallback, patch(
             "local.tools.google_search.google_search"
         ) as google:
             assert tool._search("query") == "backup"
-        searxng.assert_called_once_with("query")
+        fallback.assert_called_once_with("query")
         google.assert_not_called()
 
     def test_google_alias_uses_native_search_backend(self):
@@ -358,7 +388,7 @@ class TestGoogleProvider:
             return_value="Google results",
         ) as google_search:
             result = tool._search("test", query_id="query-1")
-        google_search.assert_called_once_with("test", 3, 5, 300, None, cancel_event=None)
+        google_search.assert_called_once_with("test", 3, 5, 120, None, cancel_event=None)
         assert result == "Google results"
 
 
@@ -382,11 +412,11 @@ class TestGoogleFirstFallback:
     def test_only_first_search_in_query_uses_google(self):
         tool = _make_tool(provider="noapi_google")
         with patch("local.tools.google_search.google_search", return_value="Google result") as google:
-            with patch.object(tool, "_searxng_search", return_value="SearXNG result") as searxng:
+            with patch.object(tool, "_fallback_search", return_value="DDGS result") as fallback:
                 assert tool._search("first", query_id="request-1") == "Google result"
-                assert tool._search("second", query_id="request-1") == "SearXNG result"
+                assert tool._search("second", query_id="request-1") == "DDGS result"
         google.assert_called_once()
-        searxng.assert_called_once_with("second")
+        fallback.assert_called_once_with("second")
 
     def test_new_query_id_gets_its_own_google_search(self):
         tool = _make_tool(provider="noapi_google")
@@ -395,20 +425,20 @@ class TestGoogleFirstFallback:
             tool._search("next request", query_id="request-2")
         assert google.call_count == 2
 
-    def test_google_error_automatically_falls_back_to_searxng(self):
+    def test_google_error_automatically_falls_back_to_ddgs(self):
         tool = _make_tool(provider="noapi_google")
         with patch("local.tools.google_search.google_search", side_effect=RuntimeError("Google unavailable")):
-            with patch.object(tool, "_searxng_search", return_value="backup results") as searxng:
+            with patch.object(tool, "_fallback_search", return_value="backup results") as fallback:
                 result = tool._search("query", query_id="request-1")
-        searxng.assert_called_once_with("query")
-        assert "SearXNG" in result
+        fallback.assert_called_once_with("query")
+        assert "ddgs" in result
         assert "backup results" in result
 
     def test_reports_both_errors_when_fallback_also_fails(self):
         tool = _make_tool(provider="noapi_google")
         with patch("local.tools.google_search.google_search", side_effect=RuntimeError("Google down")):
-            with patch.object(tool, "_searxng_search", side_effect=RuntimeError("SearXNG down")):
-                with pytest.raises(RuntimeError, match="SearXNG fallback also failed"):
+            with patch.object(tool, "_fallback_search", side_effect=RuntimeError("DDGS down")):
+                with pytest.raises(RuntimeError, match="ddgs fallback also failed"):
                     tool._search("query", query_id="request-1")
 
 

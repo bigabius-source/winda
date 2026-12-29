@@ -49,19 +49,27 @@ class WebSearchTool(BaseTool):
         cfg = get_config(CONFIG_NAME) or {}
         self._provider = cfg.get("provider", "noapi_google")
         self._searxng_url = cfg.get("searxng_url", "http://127.0.0.1:8080")
+        self._fallback_provider = cfg.get("fallback_provider", "ddgs")
+        self._fallback_timeout = _positive_int(cfg.get("fallback_timeout", 12), 12)
+        self._ddgs_backend = cfg.get("ddgs_backend", "auto")
+        self._ddgs_region = cfg.get("ddgs_region", "ru-ru")
         self._max_results = _positive_int(cfg.get("max_results", 5), 5)
         self._timeout = _positive_float(cfg.get("timeout", 30), 30.0)
-        self._captcha_timeout = _positive_float(cfg.get("manual_captcha_timeout", 300), 300.0)
+        self._captcha_timeout = _positive_float(cfg.get("manual_captcha_timeout", 120), 120.0)
         self._google_searches_per_query = _positive_int(cfg.get("google_searches_per_query", 1), 1)
         self._google_query_lock = Lock()
         self._google_queries_used: OrderedDict[str, int] = OrderedDict()
         super().__init__(TOOL_CALL_WEB_SEARCH)
-        logger.info("web_search_tool: provider=%s max_results=%s", self._provider, self._max_results)
+        logger.info("web_search_tool: provider=%s fallback=%s max_results=%s", self._provider, self._fallback_provider, self._max_results)
 
     def _handle_request(self, envelope: MessageEnvelope) -> None:
         cfg = get_config(CONFIG_NAME) or {}
         self._provider = cfg.get("provider", self._provider)
         self._searxng_url = cfg.get("searxng_url", self._searxng_url)
+        self._fallback_provider = cfg.get("fallback_provider", self._fallback_provider)
+        self._fallback_timeout = _positive_int(cfg.get("fallback_timeout", self._fallback_timeout), self._fallback_timeout)
+        self._ddgs_backend = cfg.get("ddgs_backend", self._ddgs_backend)
+        self._ddgs_region = cfg.get("ddgs_region", self._ddgs_region)
         self._max_results = _positive_int(cfg.get("max_results", self._max_results), self._max_results)
         self._timeout = _positive_float(cfg.get("timeout", self._timeout), self._timeout)
         self._captcha_timeout = _positive_float(cfg.get("manual_captcha_timeout", self._captcha_timeout), self._captcha_timeout)
@@ -120,20 +128,20 @@ class WebSearchTool(BaseTool):
             return self._mock_search(query)
         if self._provider in ("noapi_google", "google", "google_browser"):
             # Use Google for only the first configured number of searches in one
-            # GeneratorAgent query. Later tool calls in the same query use SearXNG.
+            # GeneratorAgent query. Later tool calls use the configured backup.
             # Without a parent query ID we cannot enforce the per-turn Google
-            # budget safely, so fail over to SearXNG rather than spend another
-            # untracked Google request.
+            # budget safely, so use the configured backup rather than spend
+            # another untracked Google request.
             if not query_id:
-                logger.warning("web_search: missing query_id; using SearXNG to preserve Google budget")
-                result = self._searxng_search(query)
+                logger.warning("web_search: missing query_id; using %s fallback to preserve Google budget", self._fallback_provider)
+                result = self._fallback_search(query)
                 if cancel_event is not None and cancel_event.is_set():
                     raise InterruptedError("web_search cancelled by the client.")
                 return result
             use_google = self._claim_google_slot(query_id)
             if not use_google:
-                logger.info("web_search: Google search budget used for query_id=%s; using SearXNG", query_id)
-                result = self._searxng_search(query)
+                logger.info("web_search: Google search budget used for query_id=%s; using %s fallback", query_id, self._fallback_provider)
+                result = self._fallback_search(query)
                 if cancel_event is not None and cancel_event.is_set():
                     raise InterruptedError("web_search cancelled by the client.")
                 return result
@@ -155,22 +163,27 @@ class WebSearchTool(BaseTool):
                 if on_captcha and "manual verification" in str(google_exc).lower():
                     on_captcha({
                         "status": "captcha_timeout",
-                        "message": "Google verification timed out. Winda is switching to SearXNG.",
+                        "message": f"Google verification timed out. Winda is switching to {self._fallback_provider}.",
                     })
                 logger.warning("Google search failed; trying SearXNG fallback: %s", google_exc)
                 try:
                     if cancel_event is not None and cancel_event.is_set():
                         raise InterruptedError("web_search cancelled by the client.")
-                    fallback = self._searxng_search(query)
+                    fallback = self._fallback_search(query)
                     if cancel_event is not None and cancel_event.is_set():
                         raise InterruptedError("web_search cancelled by the client.")
                 except InterruptedError:
                     raise
                 except Exception as fallback_exc:
                     raise RuntimeError(
-                        f"Google search failed ({google_exc}); SearXNG fallback also failed ({fallback_exc})"
+                        f"Google search failed ({google_exc}); {self._fallback_provider} fallback also failed ({fallback_exc})"
                     ) from fallback_exc
-                return f"[Search fallback: Google failed ({google_exc}); results from SearXNG]\n" + fallback
+                return f"[Search fallback: Google failed ({google_exc}); results from {self._fallback_provider}]\n" + fallback
+        if self._provider == "ddgs":
+            result = self._ddgs_search(query)
+            if cancel_event is not None and cancel_event.is_set():
+                raise InterruptedError("web_search cancelled by the client.")
+            return result
         if self._provider == "searxng":
             result = self._searxng_search(query)
             if cancel_event is not None and cancel_event.is_set():
@@ -227,6 +240,58 @@ class WebSearchTool(BaseTool):
             while len(self._google_queries_used) > 512:
                 self._google_queries_used.popitem(last=False)
             return True
+
+    def _fallback_search(self, query: str) -> str:
+        """Run the configured fallback without requiring a separate local service."""
+        if self._fallback_provider == "ddgs":
+            return self._ddgs_search(query)
+        if self._fallback_provider == "searxng":
+            return self._searxng_search(query)
+        raise ValueError(f"Unknown web search fallback provider: {self._fallback_provider!r}")
+
+    def _ddgs_search(self, query: str) -> str:
+        """Search through DDGS' keyless metasearch backends."""
+        try:
+            from ddgs import DDGS
+        except ImportError as exc:
+            raise RuntimeError(
+                "The built-in DDGS fallback is not installed. Reinstall Winda to restore it."
+            ) from exc
+
+        client = DDGS(timeout=self._fallback_timeout)
+        raw_results = client.text(
+            query,
+            region=self._ddgs_region,
+            safesearch="moderate",
+            max_results=self._max_results,
+            backend=self._ddgs_backend,
+        )
+        if not isinstance(raw_results, list):
+            raise RuntimeError("DDGS returned an invalid results collection.")
+
+        lines = [f"[{date.today()}] DDGS Web Search: {query}\n"]
+        count = 0
+        seen = set()
+        for item in raw_results:
+            if not isinstance(item, dict):
+                continue
+            title = str(item.get("title") or "").strip()
+            url = str(item.get("href") or item.get("url") or "").strip()
+            snippet = str(item.get("body") or item.get("content") or "").strip()
+            try:
+                parsed = urlsplit(url)
+            except ValueError:
+                continue
+            if not title or not url or parsed.scheme not in ("http", "https") or not parsed.netloc or url in seen:
+                continue
+            seen.add(url)
+            count += 1
+            lines.append(f"{count}. {title}\n   URL: {url}\n   {snippet}")
+            if count >= self._max_results:
+                break
+        if not count:
+            raise RuntimeError("DDGS fallback returned no usable search results.")
+        return "\n\n".join(lines)
 
     def _searxng_search(self, query: str) -> str:
         import httpx
