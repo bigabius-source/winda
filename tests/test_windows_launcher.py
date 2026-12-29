@@ -77,9 +77,14 @@ def test_update_download_is_verified_and_activated(tmp_path, monkeypatch):
     digest = hashlib.sha256(archive_bytes).hexdigest()
 
     responses = {
-        "https://example.test/package": archive_bytes,
         "https://example.test/checksum": f"{digest}  Winda-win-x64.zip".encode(),
     }
+
+    def fake_download(url, destination, timeout=300):
+        assert url == "https://example.test/package"
+        destination.write_bytes(archive_bytes)
+
+    monkeypatch.setattr(launcher, "_download", fake_download)
     monkeypatch.setattr(launcher, "_request", lambda url, timeout=20: responses[url])
     release = {
         "tag_name": "v0.3.9",
