@@ -182,7 +182,7 @@ class BrowserBridge:
                   } catch (_) {}
                 }
                 if (!src && el.style.backgroundImage) {
-                  const match = el.style.backgroundImage.match(/url\\(["']?(.*?)["']?\\)/);
+                  const match = el.style.backgroundImage.match(/url\(["']?(.*?)["']?\)/);
                   if (match) src = match[1];
                 }
                 return {src, alt: el.alt || el.getAttribute('aria-label') || ''};
