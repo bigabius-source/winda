@@ -1,11 +1,11 @@
 id: web_search_tool
 critique_rubric_name: "style"
 critique_priority: 10
-provider: noapi_google    # noapi_google | searxng | mock
+provider: noapi_google    # noapi_google | ddgs | searxng | mock
 searxng_url: http://localhost:8080
 fallback_provider: ddgs
 fallback_timeout: 12
-ddgs_backend: auto
+ddgs_backend: bing,brave,duckduckgo,yandex
 ddgs_region: ru-ru
 max_results: 5
 timeout: 30

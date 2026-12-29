@@ -777,7 +777,9 @@ async def _search_google_with_deadline(*args) -> str:
     """Put a hard ceiling around navigation, manual verification, and cleanup."""
     navigation_timeout = max(5.0, float(args[2]))
     captcha_timeout = max(1.0, float(args[3]))
-    total_budget = navigation_timeout + captcha_timeout + 20.0
+    # A CAPTCHA can be followed by a fresh results-page load, so reserve
+    # one navigation window on each side of the manual verification window.
+    total_budget = navigation_timeout * 2 + captcha_timeout + 30.0
     try:
         return await asyncio.wait_for(_search_google_async(*args), timeout=total_budget)
     except asyncio.TimeoutError as exc:

@@ -116,7 +116,7 @@ Controls WebSearchTool.
 | `google_searches_per_query` | `1` | Google searches allowed per user request; later searches use the fallback |
 | `fallback_provider` | `ddgs` | Backup backend: built-in DDGS metasearch or explicitly configured SearXNG |
 | `fallback_timeout` | `12` | DDGS fallback timeout (seconds) |
-| `ddgs_backend` | `auto` | DDGS metasearch backend selection |
+| `ddgs_backend` | `bing,brave,duckduckgo,yandex` | Backup engines (Google is deliberately excluded) |
 | `ddgs_region` | `ru-ru` | Search locale for DDGS |
 | `searxng_url` | `http://localhost:8080` | SearXNG URL; used only when selected as fallback/provider |
 | `max_results` | `5` | Number of results to return |

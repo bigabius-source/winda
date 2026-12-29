@@ -51,7 +51,7 @@ class WebSearchTool(BaseTool):
         self._searxng_url = cfg.get("searxng_url", "http://127.0.0.1:8080")
         self._fallback_provider = cfg.get("fallback_provider", "ddgs")
         self._fallback_timeout = _positive_int(cfg.get("fallback_timeout", 12), 12)
-        self._ddgs_backend = cfg.get("ddgs_backend", "auto")
+        self._ddgs_backend = cfg.get("ddgs_backend", "bing,brave,duckduckgo,yandex")
         self._ddgs_region = cfg.get("ddgs_region", "ru-ru")
         self._max_results = _positive_int(cfg.get("max_results", 5), 5)
         self._timeout = _positive_float(cfg.get("timeout", 30), 30.0)
@@ -165,7 +165,7 @@ class WebSearchTool(BaseTool):
                         "status": "captcha_timeout",
                         "message": f"Google verification timed out. Winda is switching to {self._fallback_provider}.",
                     })
-                logger.warning("Google search failed; trying SearXNG fallback: %s", google_exc)
+                logger.warning("Google search failed; trying %s fallback: %s", self._fallback_provider, google_exc)
                 try:
                     if cancel_event is not None and cancel_event.is_set():
                         raise InterruptedError("web_search cancelled by the client.")

@@ -5,7 +5,7 @@ provider: noapi_google    # noapi_google | google_browser | ddgs | searxng | moc
 searxng_url: http://127.0.0.1:8080  # Used only when fallback_provider is explicitly set to searxng
 fallback_provider: ddgs
 fallback_timeout: 12
-ddgs_backend: auto
+ddgs_backend: bing,brave,duckduckgo,yandex
 ddgs_region: ru-ru
 max_results: 5
 timeout: 30

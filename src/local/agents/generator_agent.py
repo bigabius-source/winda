@@ -770,16 +770,37 @@ class GeneratorAgent(BaseAgent):
             if search_cfg.get("provider", "noapi_google") in (
                 "noapi_google", "google", "google_browser"
             ):
+                google_timeout = _positive_float(search_cfg.get("timeout", 30), 30.0)
+                captcha_timeout = _positive_float(
+                    search_cfg.get("manual_captcha_timeout", 120), 120.0
+                )
+                if search_cfg.get("fallback_provider", "ddgs") == "searxng":
+                    fallback_budget = google_timeout
+                else:
+                    fallback_timeout = _positive_float(
+                        search_cfg.get("fallback_timeout", 12), 12.0
+                    )
+                    backend_value = str(
+                        search_cfg.get(
+                            "ddgs_backend", "bing,brave,duckduckgo,yandex"
+                        )
+                    ).strip().lower()
+                    backend_count = (
+                        10 if backend_value == "auto"
+                        else len([item for item in backend_value.split(",") if item.strip()])
+                    )
+                    backend_count = max(1, backend_count)
+                    try:
+                        max_results = max(1, int(search_cfg.get("max_results", 5)))
+                    except (TypeError, ValueError):
+                        max_results = 5
+                    # DDGS runs ceil(max_results / 10) + 1 providers at once.
+                    workers = min(backend_count, max(1, (max_results + 9) // 10 + 1))
+                    batches = (backend_count + workers - 1) // workers
+                    fallback_budget = fallback_timeout * batches
                 timeout = max(
                     timeout,
-                    _positive_float(search_cfg.get("timeout", 30), 30.0)
-                    + _positive_float(search_cfg.get("manual_captcha_timeout", 120), 120.0)
-                    + (
-                        _positive_float(search_cfg.get("timeout", 30), 30.0)
-                        if search_cfg.get("fallback_provider", "ddgs") == "searxng"
-                        else _positive_float(search_cfg.get("fallback_timeout", 12), 12.0)
-                    )
-                    + 30.0,
+                    google_timeout * 2 + captcha_timeout + fallback_budget + 40.0,
                 )
         return timeout
 

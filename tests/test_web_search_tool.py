@@ -17,6 +17,7 @@ def _make_tool(provider="mock") -> WebSearchTool:
             "searxng_url": "http://localhost:8080",
             "fallback_provider": "ddgs",
             "fallback_timeout": 12,
+            "ddgs_backend": "bing,brave,duckduckgo,yandex",
             "max_results": 3,
             "timeout": 5,
         }
@@ -338,7 +339,7 @@ class TestHandleRequest:
         ddgs.assert_called_once_with(timeout=12)
         ddgs.return_value.text.assert_called_once_with(
             "query", region="ru-ru", safesearch="moderate",
-            max_results=3, backend="auto",
+            max_results=3, backend="bing,brave,duckduckgo,yandex",
         )
         assert "First" in result and "Second" in result and "Third" in result
         assert "Invalid" not in result

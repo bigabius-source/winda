@@ -61,7 +61,7 @@ def test_tool_timeout_covers_manual_google_captcha_window():
     agent._tool_schemas = [{"function": {"name": "web_search"}}]
     # Only the Google search call gets the manual CAPTCHA wait budget.
     assert agent._tool_timeout == 20
-    assert agent._tool_timeout_for("web_search") >= 360
+    assert agent._tool_timeout_for("web_search") == 244
     assert agent._tool_timeout_for("web_fetch") == 20
 
 
@@ -78,7 +78,7 @@ def test_google_search_alias_timeout_covers_manual_captcha_window(alias):
         "local.agents.generator_agent.get_config",
         return_value=search_config,
     ):
-        assert agent._tool_timeout_for(alias) == 360
+        assert agent._tool_timeout_for(alias) == 424
 
 
 # ---------------------------------------------------------------------------
@@ -310,7 +310,7 @@ class TestHandleQuery:
             with patch.object(agent._tool_dispatcher, "execute", return_value=("result: Jane Austen born 1775", False)) as execute_mock:
                 agent._handle_query(self._make_query_envelope("When was Jane Austen born?", session_id="s-tool"))
         assert execute_mock.call_args.args[2] == "qid-1"
-        assert execute_mock.call_args.kwargs["timeout"] >= 360
+        assert execute_mock.call_args.kwargs["timeout"] == 244
         assert execute_mock.call_args.kwargs["session_id"] == "s-tool"
         history = agent._conv.get_history("s-tool")
         roles = [m["role"] for m in history]
