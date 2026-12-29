@@ -168,7 +168,8 @@ class BrowserBridge:
                 if (lines[i] !== '[Начало выделения]') continue;
                 const end = lines.indexOf('[Конец выделения]', i + 1);
                 if (end <= i) continue;
-                const merged = (lines[i - 1] || '') + lines.slice(i + 1, end).join('') + (lines[end + 1] || '');
+                const merged = ((lines[i - 1] || '') + lines.slice(i + 1, end).join('') +
+                  (lines[end + 1] || '')).replace(/\\s+([.,!?;:])/g, '$1');
                 lines.splice(i - 1, end - i + 3, merged);
                 i = Math.max(0, i - 2);
               }
@@ -184,18 +185,19 @@ class BrowserBridge:
                 .map(a => (a.innerText || a.getAttribute('aria-label') || '').trim())
                 .filter(label => label.length > 8));
               const cleaned = [];
-              let skipSourceDescription = false;
+              let skipSourceLines = 0;
               for (const line of responseLines) {
+                if (skipSourceLines > 0) {
+                  skipSourceLines--;
+                  continue;
+                }
                 if (/^(?:www\\.)?[a-z0-9-]+(?:\\.[a-z0-9-]+)+(?:\\/.*)?$/i.test(line)) {
-                  skipSourceDescription = true;
+                  // Source cards render as domain, title, then a descriptive snippet.
+                  skipSourceLines = 2;
                   continue;
                 }
                 if (sourceLabels.has(line)) {
-                  skipSourceDescription = true;
-                  continue;
-                }
-                if (skipSourceDescription) {
-                  skipSourceDescription = false;
+                  skipSourceLines = 1;
                   continue;
                 }
                 if (/^\\[(?:Начало|Конец) выделения\\]$/i.test(line)) continue;
@@ -203,15 +205,16 @@ class BrowserBridge:
                 if (/^(?:Ответ в режиме ИИ, исходный запрос|AI Mode response|AI Overview|Перейти к предыдущему запросу|Ответ от режима ИИ готов\\.?|Справка по использованию специальных возможностей)$/i.test(line)) continue;
                 if (/^(?:Экспортировать в Таблицы|Экспорт в Google Таблицы…?|Таблица создана\\.?|Открыть Таблицы|Показать все|Свернуть|Общее|0 файлов)$/i.test(line)) continue;
                 if (/^(?:Скопировано|Не удалось скопировать|Не удалось перенести таблицу|Повторите попытку позже|Копировать|Поделиться|Хороший ответ|Плохой ответ|Об этом ответе|Спасибо, что сообщили нам)/i.test(line)) continue;
-                if (/^В этом ответе используются данные, предоставленные сервисом/i.test(line)) continue;
+                if (/^(?:Google Погода|Google Weather)$/i.test(line)) continue;\n                if (/^В этом ответе используются данные, предоставленные сервисом/i.test(line)) continue;
                 if (cleaned[cleaned.length - 1] !== line) cleaned.push(line);
               }
               const answerText = cleaned.join('\\n');
               const links = [...container.querySelectorAll('a[href]')].map(a => ({
                 title: (a.innerText || a.getAttribute('aria-label') || '').trim(),
                 url: a.href
-              })).filter(x => x.title && /^https?:\\/\\//i.test(x.url) &&
-                !/(^|\\.)google\\./i.test(new URL(x.url).hostname))
+              })).filter(x => x.title && answerText.includes(x.title) &&
+                /^https?:\\/\\//i.test(x.url) &&
+                !/(^|\\.)google\\./i.test(new URL(x.url).hostname));
               const expectsGeneratedImage = /\b(?:draw|paint)\b|\b(?:generate|create)\b.{0,30}\b(?:image|picture|illustration)\b|нарисуй|изобрази|сгенерируй|создай.{0,24}(?:картин|изображен)/i.test(prompt);
               let mediaScope = container;
               if (expectsGeneratedImage) {
