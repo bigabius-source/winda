@@ -61,3 +61,23 @@ jobs:
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "installer\Winda.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed" }
           if (!(Test-Path "dist/installer/Winda-Setup.exe")) { throw "Winda installer was not produced" }
+
+      - name: Package portable Windows build
+        shell: pwsh
+        run: |
+          Compress-Archive -Path "dist/Winda.exe","dist/WindaApp","dist/active.json" -DestinationPath "dist/Winda-Portable-win-x64.zip" -CompressionLevel Optimal
+          foreach ($file in @("dist/Winda.exe","dist/Winda-Portable-win-x64.zip","dist/installer/Winda-Setup.exe")) {
+            if (!(Test-Path $file)) { throw "Missing downloadable build: $file" }
+          }
+
+      - name: Upload Windows executables
+        uses: actions/upload-artifact@v4
+        with:
+          name: Winda-Windows
+          path: |
+            dist/Winda.exe
+            dist/Winda-Portable-win-x64.zip
+            dist/installer/Winda-Setup.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14
