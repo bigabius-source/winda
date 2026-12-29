@@ -27,10 +27,9 @@ USER_AGENT = "Winda-Updater"
 
 def _version_key(value: str) -> tuple[int, ...]:
     """Convert v1.2.3 or 1.2.3 to a comparable numeric tuple."""
-    numbers = re.findall(r"\d+", value)
-    if not numbers:
+    if not re.fullmatch(r"v?\d+(?:\.\d+)*", value):
         raise ValueError(f"Invalid release version: {value!r}")
-    return tuple(int(part) for part in numbers)
+    return tuple(int(part) for part in value.removeprefix("v").split("."))
 
 
 def _read_active(install_dir: Path) -> str | None:
@@ -149,11 +148,18 @@ def _current_version(install_dir: Path) -> str | None:
     if active and (install_dir / "versions" / active / APP_EXECUTABLE).is_file():
         return active
     versions_dir = install_dir / "versions"
-    candidates = [
-        path.name for path in versions_dir.iterdir()
-        if path.is_dir() and not path.name.startswith(".")
-        and (path / APP_EXECUTABLE).is_file()
-    ] if versions_dir.is_dir() else []
+    candidates = []
+    if versions_dir.is_dir():
+        for path in versions_dir.iterdir():
+            if not path.is_dir() or path.name.startswith("."):
+                continue
+            if not (path / APP_EXECUTABLE).is_file():
+                continue
+            try:
+                _version_key(path.name)
+            except ValueError:
+                continue
+            candidates.append(path.name)
     if not candidates:
         return None
     return max(candidates, key=_version_key)
@@ -180,11 +186,17 @@ def _cleanup_old_versions(install_dir: Path, active: str) -> None:
     versions_dir = install_dir / "versions"
     if not versions_dir.is_dir():
         return
-    candidates = [
-        path for path in versions_dir.iterdir()
-        if path.is_dir() and not path.name.startswith(".")
-        and (path / APP_EXECUTABLE).is_file()
-    ]
+    candidates = []
+    for path in versions_dir.iterdir():
+        if not path.is_dir() or path.name.startswith("."):
+            continue
+        if not (path / APP_EXECUTABLE).is_file():
+            continue
+        try:
+            _version_key(path.name)
+        except ValueError:
+            continue
+        candidates.append(path)
     candidates.sort(key=lambda path: _version_key(path.name), reverse=True)
     keep = {active}
     keep.update(path.name for path in candidates[:2])
