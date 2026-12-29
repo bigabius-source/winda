@@ -19,7 +19,7 @@ from starlette.concurrency import run_in_threadpool
 
 DATA_DIR = Path.home() / ".local2"
 ACCESS_FILE = DATA_DIR / "remote_access.json"
-DEFAULT_CDP_URL = "http://127.0.0.1:9222"
+DEFAULT_CDP_URL = "remote-debugging://chrome"
 AI_MODE_URL = "https://www.google.com/ai"
 PORT = 8765
 
@@ -85,12 +85,14 @@ class BrowserBridge:
 
             with sync_playwright() as playwright:
                 try:
-                    browser = playwright.chromium.connect_over_cdp(self.cdp_url, timeout=5000)
+                    browser = playwright.chromium.connect_over_cdp(
+                        self.cdp_url, timeout=15000, no_defaults=True, is_local=True
+                    )
                 except Exception as exc:
                     raise RuntimeError(
                         "Chrome не подключён. Включите Remote debugging в "
-                        "chrome://inspect/#remote-debugging. Winda не запускает "
-                        "второй браузер и не получает доступ к обычному Chrome без CDP."
+                        "chrome://inspect/#remote-debugging и подтвердите запрос Allow "
+                        "в Chrome. Winda не запускает второй браузер."
                     ) from exc
                 if not browser.contexts:
                     raise RuntimeError("CDP подключён, но Chrome не предоставил профиль.")
@@ -239,7 +241,7 @@ def main() -> int:
     print(f"[Winda] LAN chat: http://0.0.0.0:{args.port}")
     print(f"[Winda] Access PIN: {PIN}")
     print(f"[Winda] Chrome CDP endpoint: {args.cdp_url}")
-    print("[Winda] Chrome must have Remote debugging enabled; no second browser is started.")
+    print("[Winda] Enable Remote debugging at chrome://inspect/#remote-debugging and approve Chrome’s Allow prompt; no second browser is started.")
     uvicorn.run(app, host=args.host, port=args.port, log_level="info")
     return 0
 

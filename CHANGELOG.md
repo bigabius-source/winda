@@ -6,7 +6,7 @@
 - Added PIN-protected mobile-friendly web UI, served on all LAN interfaces at port 8765.
 - Added Playwright CDP integration that attaches to an already-running Chrome session; it does not launch a second browser.
 - Reduced the Windows runtime bundle to FastAPI, Uvicorn, Playwright, and Pydantic. Legacy LoCAL2 dependencies remain available through the optional `legacy` extra for the existing source/test suite.
-- Chrome must expose a local CDP endpoint (default `http://127.0.0.1:9222`); this is an explicit prerequisite, not silently worked around.
+- Requires Chrome 144+ with Remote debugging enabled at `chrome://inspect/#remote-debugging`; Winda uses Playwright 1.66+ `remote-debugging://chrome` to attach to the existing default profile and respects Chrome’s per-session Allow prompt.
 
 All notable public changes to LoCAL2 are documented in this file.
 

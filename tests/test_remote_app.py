@@ -48,3 +48,7 @@ def test_authorization_accepts_pin(monkeypatch):
 def test_chat_request_rejects_empty_prompt():
     with pytest.raises(Exception):
         remote_app.ChatRequest(prompt="")
+
+
+def test_default_browser_connection_uses_existing_chrome_profile():
+    assert remote_app.DEFAULT_CDP_URL == "remote-debugging://chrome"
