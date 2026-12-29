@@ -569,14 +569,19 @@ def test_google_search_stops_waiting_for_captcha_when_cancelled():
         async def bring_to_front(self):
             return None
 
+        close_calls = 0
+
         async def close(self):
-            return None
+            self.close_calls += 1
 
     page = FakePage()
 
     class FakeContext:
+        def __init__(self):
+            self.pages = [page]
+
         async def new_page(self):
-            return page
+            raise AssertionError("Google search should reuse the visible browser tab")
 
     class FakeBrowser:
         contexts = [FakeContext()]
@@ -611,6 +616,7 @@ def test_google_search_stops_waiting_for_captcha_when_cancelled():
             )
 
     assert [event["status"] for event in events] == ["captcha_required"]
+    assert page.close_calls == 0
 
 
 
