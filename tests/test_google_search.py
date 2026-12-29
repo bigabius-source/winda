@@ -216,6 +216,16 @@ def test_intervention_cycle_notifies_repeated_captcha_after_consent():
     ]
 
 
+def test_google_search_fails_fast_when_another_search_holds_browser_lock(monkeypatch):
+    class BusyLock:
+        def acquire(self, timeout=None):
+            return False
+
+    monkeypatch.setattr(google_search_module, "_SEARCH_LOCK", BusyLock())
+    with pytest.raises(TimeoutError, match="Another Google browser search is still active"):
+        google_search("winda")
+
+
 def test_google_redirect_is_resolved_without_following_external_destination():
     class RequestContext:
         def __init__(self):

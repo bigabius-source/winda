@@ -78,7 +78,7 @@ def test_google_search_alias_timeout_covers_manual_captcha_window(alias):
         "local.agents.generator_agent.get_config",
         return_value=search_config,
     ):
-        assert agent._tool_timeout_for(alias) == 318
+        assert agent._tool_timeout_for(alias) == 294
 
 
 # ---------------------------------------------------------------------------

@@ -182,6 +182,7 @@ class WebSearchTool(BaseTool):
                     raise RuntimeError(
                         f"Google search failed ({google_exc}); {self._fallback_provider} fallback also failed ({fallback_exc})"
                     ) from fallback_exc
+                logger.info("%s fallback returned results for %r", self._fallback_provider, query)
                 return f"[Search fallback: Google failed ({google_exc}); results from {self._fallback_provider}]\n" + fallback
         if self._provider == "ddgs":
             result = self._ddgs_search(query)
