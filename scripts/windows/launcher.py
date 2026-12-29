@@ -13,8 +13,6 @@ import shutil
 import subprocess
 import sys
 import tempfile
-import time
-import urllib.error
 import urllib.request
 import zipfile
 from pathlib import Path, PurePosixPath
@@ -67,6 +65,14 @@ def _request(url: str, timeout: int = 20) -> bytes:
         return response.read()
 
 
+def _download(url: str, destination: Path, timeout: int = 300) -> None:
+    """Stream a release package to disk instead of buffering a large ZIP in RAM."""
+    request = urllib.request.Request(url, headers={"User-Agent": USER_AGENT})
+    with urllib.request.urlopen(request, timeout=timeout) as response:
+        with destination.open("wb") as output:
+            shutil.copyfileobj(response, output, length=1024 * 1024)
+
+
 def _release_asset(release: dict, name: str) -> str:
     for asset in release.get("assets", []):
         if asset.get("name") == name and asset.get("browser_download_url"):
@@ -109,9 +115,10 @@ def _install_update(install_dir: Path, release: dict) -> str:
     versions_dir = install_dir / "versions"
     versions_dir.mkdir(parents=True, exist_ok=True)
     final_dir = versions_dir / version
-    if (final_dir / APP_EXECUTABLE).is_file():
-        _write_active(install_dir, version)
-        return version
+    # This path is only reached for a version newer than the active install.
+    # Discard any stale partial directory from an earlier interrupted attempt.
+    if final_dir.exists():
+        shutil.rmtree(final_dir)
 
     staging = versions_dir / f".staging-{version}-{os.getpid()}"
     shutil.rmtree(staging, ignore_errors=True)
@@ -120,7 +127,7 @@ def _install_update(install_dir: Path, release: dict) -> str:
         with tempfile.TemporaryDirectory(prefix="winda-update-") as temporary:
             temp_dir = Path(temporary)
             archive = temp_dir / PACKAGE_ASSET
-            archive.write_bytes(_request(package_url, timeout=180))
+            _download(package_url, archive, timeout=300)
             checksum = _request(checksum_url, timeout=30).decode("utf-8", errors="replace")
             _verify_sha256(archive, checksum)
             _safe_extract(archive, staging)
