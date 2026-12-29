@@ -1,0 +1,36 @@
+#define AppName "Winda"
+#ifndef AppVersion
+  #define AppVersion "0.3.8"
+#endif
+
+[Setup]
+AppId={{B1B1C37E-2D3D-4DA5-9D0A-3F42C47A9C11}
+AppName={#AppName}
+AppVersion={#AppVersion}
+AppPublisher=bigabius-source
+DefaultDirName={localappdata}\Programs\Winda
+DefaultGroupName=Winda
+DisableProgramGroupPage=yes
+PrivilegesRequired=lowest
+ArchitecturesAllowed=x64
+ArchitecturesInstallIn64BitMode=x64
+OutputDir=dist\installer
+OutputBaseFilename=Winda-Setup
+Compression=lzma2
+SolidCompression=yes
+WizardStyle=modern
+UninstallDisplayIcon={app}\Winda.exe
+CloseApplications=yes
+RestartApplications=no
+
+[Files]
+Source: "dist\Winda.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "dist\active.json"; DestDir: "{app}"; Flags: ignoreversion
+Source: "dist\WindaApp\*"; DestDir: "{app}\versions\{#AppVersion}"; Flags: ignoreversion recursesubdirs createallsubdirs
+
+[Icons]
+Name: "{autodesktop}\Winda"; Filename: "{app}\Winda.exe"
+Name: "{autoprograms}\Winda"; Filename: "{app}\Winda.exe"
+
+[Run]
+Filename: "{app}\Winda.exe"; Description: "Launch Winda"; Flags: postinstall nowait skipifsilent
