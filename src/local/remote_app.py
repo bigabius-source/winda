@@ -167,8 +167,24 @@ class BrowserBridge:
                 title: (a.innerText || a.getAttribute('aria-label') || '').trim(),
                 url: a.href
               })).filter(x => x.title && /^https?:\/\//i.test(x.url));
-              const images = [...container.querySelectorAll('img, [role="img"]')].map(el => {
-                const src = el.currentSrc || el.src || el.getAttribute('src') || '';
+              const images = [...container.querySelectorAll('img, [role="img"], canvas, [style*="background-image"]')].map(el => {
+                let src = el.currentSrc || el.src || el.getAttribute('src') || '';
+                if (el.tagName === 'CANVAS') {
+                  try { src = el.toDataURL('image/png'); } catch (_) {}
+                } else if (el.tagName === 'IMG' && el.complete && el.naturalWidth) {
+                  try {
+                    const canvas = document.createElement('canvas');
+                    canvas.width = el.naturalWidth;
+                    canvas.height = el.naturalHeight;
+                    canvas.getContext('2d').drawImage(el, 0, 0);
+                    const data = canvas.toDataURL('image/png');
+                    if (data.length < 12000000) src = data;
+                  } catch (_) {}
+                }
+                if (!src && el.style.backgroundImage) {
+                  const match = el.style.backgroundImage.match(/url\\(["']?(.*?)["']?\\)/);
+                  if (match) src = match[1];
+                }
                 return {src, alt: el.alt || el.getAttribute('aria-label') || ''};
               }).filter(x => /^(https?:\/\/|data:image\/)/i.test(x.src));
               return {
