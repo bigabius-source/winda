@@ -407,10 +407,9 @@ class OllamaBridge:
                 if not answer:
                     raise RuntimeError("Winda не сформировала окончательный ответ.")
                 if on_event:
-                    # A non-streaming retry may return a complete answer without
-                    # invoking the token callback, so fall back to the full text.
-                    for chunk in delta_chunks or [answer]:
-                        on_event({"type": "delta", "content": chunk})
+                    # Only forward chunks actually received from Ollama's
+                    # streaming callback. A non-streaming retry is rendered from
+                    # the final result event in the frontend.
                 return {
                     "answer": answer,
                     "links": links,
