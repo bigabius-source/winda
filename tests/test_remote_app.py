@@ -695,6 +695,76 @@ def test_browser_bridge_reuses_existing_google_search_tab_instead_of_opening_ano
     assert len(FakeBrowser.contexts[0].pages) == 1
 
 
+def test_browser_bridge_creates_only_one_background_tab_when_no_google_tab_exists(monkeypatch):
+    class FakePage:
+        def __init__(self):
+            self.url = "about:blank"
+            self.navigations = []
+
+        def is_closed(self):
+            return False
+
+        def goto(self, url, **_kwargs):
+            self.navigations.append(url)
+            self.url = url
+
+    page = FakePage()
+
+    class FakeContext:
+        def __init__(self):
+            self.pages = []
+            self.handlers = {}
+
+        def on(self, event, callback):
+            self.handlers[event] = callback
+
+        def remove_listener(self, event, callback):
+            assert self.handlers[event] is callback
+            del self.handlers[event]
+
+    context = FakeContext()
+
+    class FakeCdp:
+        def send(self, method, params):
+            assert method == "Target.createTarget"
+            assert params == {"url": remote_app.AI_MODE_URL, "background": True}
+            context.pages.append(page)
+            context.handlers["page"](page)
+
+        def detach(self):
+            pass
+
+    class FakeBrowser:
+        contexts = [context]
+
+        def __init__(self):
+            self.created_targets = 0
+
+        def is_connected(self):
+            return True
+
+        def new_browser_cdp_session(self):
+            self.created_targets += 1
+            return FakeCdp()
+
+    browser = FakeBrowser()
+    bridge = remote_app.BrowserBridge.__new__(remote_app.BrowserBridge)
+    bridge._playwright = object()
+    bridge._browser = browser
+    bridge._page = None
+    bridge.cdp_url = "remote-debugging://chrome"
+
+    selected = bridge._get_page()
+
+    assert selected is page
+    assert page.url == remote_app.AI_MODE_URL
+    assert page.navigations == [remote_app.AI_MODE_URL]
+    assert len(context.pages) == 1
+    assert bridge._get_page() is page
+    assert browser.created_targets == 1
+    assert len(context.pages) == 1
+
+
 def test_browser_bridge_reuses_internal_ai_mode_route_without_dom_marker(monkeypatch):
     class FakePage:
         url = "https://www.google.com/search?udm=50&aep=11"
