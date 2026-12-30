@@ -411,7 +411,7 @@ class BrowserBridge:
                         reader.readAsDataURL(blob);
                       });
                     } catch (_) {}
-                  } else if (/^https?:\/\//i.test(src) && el.complete && el.naturalWidth) {
+                  } else if (/^https?:\\/\\//i.test(src) && el.complete && el.naturalWidth) {
                     try {
                       const canvas = document.createElement('canvas');
                       canvas.width = el.naturalWidth;
@@ -426,8 +426,8 @@ class BrowserBridge:
                   const match = el.style.backgroundImage.match(/url\(["']?(.*?)["']?\)/);
                   if (match) src = match[1];
                 }
-                const usable = /^(?:https?:\/\/|data:image\/)/i.test(src) &&
-                  (!/^https?:\/\//i.test(src) || new URL(src).origin !== location.origin);
+                const usable = /^(?:https?:\\/\\/|data:image\/)/i.test(src) &&
+                  (!/^https?:\\/\\//i.test(src) || new URL(src).origin !== location.origin);
                 return {src: usable ? src : '', alt: el.alt || el.getAttribute('aria-label') || '', width, height};
               })).then(items => items.filter(x => x.src && x.width >= 160 && x.height >= 120));
               const generationBusy = busyText.test(container.innerText || '');

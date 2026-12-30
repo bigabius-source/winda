@@ -1,8 +1,7 @@
 """Entry point used by the Windows PyInstaller application bundle.
 
-Winda now runs as a lightweight LAN bridge to Google AI Mode. The legacy
-LoCAL2/Ollama runtime remains available to source users but is not started by
-the Windows application.
+Winda runs the LAN chat UI and routes every chat turn through OllamaBridge.
+Ollama and the selected model run separately; they are not bundled in this app.
 """
 from local.remote_app import main
 
