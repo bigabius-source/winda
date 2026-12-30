@@ -362,7 +362,7 @@ class BrowserBridge:
               let generatedLabel = null;
               if (expectsGeneratedImage) {
                 generatedLabel = [...container.querySelectorAll('*')].find(el =>
-                  /^Вот сгенерированное изображение\.?$/i.test((el.innerText || '').trim())
+                  /^Вот сгенерированное изображение\\.?$/i.test((el.innerText || '').trim())
                 ) || null;
                 // Keep the whole answer scope: Google places "other variants" after
                 // the primary Nano Banana image, outside the primary image's wrapper.
