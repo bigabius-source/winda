@@ -100,7 +100,11 @@ def test_response_extractor_collects_answer_links_and_images():
     assert 'new URL(src).origin !== location.origin' in source
     assert "const lines = (container.innerText || '').split('\\\\n')" in source
     assert "clone.innerText" not in source
-    assert 'const markerLineIndex = lines.findIndex' in source
+    assert 'const matchingNodes = markerNodes.filter' in source
+    assert 'normalizeText(el.innerText).includes(normalizedPrompt)' in source
+    assert 'markerNodes.slice(-1)' in source
+    assert 'normalizeText(lines[i]).includes(normalizedPrompt)' in source
+    assert 'const markerLineIndex = lines.findIndex' not in source
     assert 'const responseLines = markerLineIndex >= 0 ? lines.slice(markerLineIndex + 1) : []' in source
     assert 'Начало|Конец' in source
     assert 'let skipSourceLines = 0' in source

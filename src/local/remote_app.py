@@ -254,10 +254,20 @@ class BrowserBridge:
               // Google sometimes renders the AI answer outside the selected <main>.
               if (!marker.test(root.innerText || '')) root = document.body;
               const busyText = /(?:обрабатывает ваш запрос|(?:изображение|картинк[ау])\\s+(?:генерируется|создаётся)|generating|thinking\\.{0,3})/i;
-              const nodes = [...root.querySelectorAll('*')].filter((el) => {
+              const normalizeText = value => String(value || '').replace(/\\s+/g, ' ').trim();
+              const normalizedPrompt = normalizeText(prompt);
+              const markerNodes = [...root.querySelectorAll('*')].filter((el) => {
                 const text = (el.innerText || '').trim();
                 return text && marker.test(text) && text.length < 30000;
-              }).sort((a, b) => (a.innerText || '').length - (b.innerText || '').length);
+              });
+              // Prefer the response whose explicit AI Mode header contains this exact
+              // prompt. If Google changes the header format, fall back to the newest
+              // response marker in document order, never the first stale conversation.
+              const matchingNodes = markerNodes.filter(el =>
+                normalizeText(el.innerText).includes(normalizedPrompt)
+              );
+              const nodes = (matchingNodes.length ? matchingNodes : markerNodes.slice(-1))
+                .sort((a, b) => (a.innerText || '').length - (b.innerText || '').length);
               let container = null;
               for (const node of nodes) {
                 let current = node;
@@ -313,9 +323,18 @@ class BrowserBridge:
               }
               // Google also builds navigation and controls from generic DIVs. Start after
               // the explicit AI response marker instead of enumerating every page label.
-              const markerLineIndex = lines.findIndex(line =>
-                /^(?:Ответ в режиме ИИ(?:,\\s*исходный запрос)?|AI Mode response)/i.test(line)
-              );
+              let markerLineIndex = -1;
+              for (let i = 0; i < lines.length; i++) {
+                if (!/^(?:Ответ в режиме ИИ(?:,\\s*исходный запрос)?|AI Mode response)/i.test(lines[i])) continue;
+                if (normalizeText(lines[i]).includes(normalizedPrompt)) markerLineIndex = i;
+              }
+              if (markerLineIndex < 0) {
+                for (let i = 0; i < lines.length; i++) {
+                  if (/^(?:Ответ в режиме ИИ(?:,\\s*исходный запрос)?|AI Mode response)/i.test(lines[i])) {
+                    markerLineIndex = i;
+                  }
+                }
+              }
               // Without the marker, return nothing rather than leaking the surrounding page.
               const responseLines = markerLineIndex >= 0 ? lines.slice(markerLineIndex + 1) : [];
               const sourceLabels = new Set([...container.querySelectorAll('a[href]')]
@@ -361,9 +380,9 @@ class BrowserBridge:
               let mediaScope = rootFallback ? null : container;
               let generatedLabel = null;
               if (expectsGeneratedImage) {
-                generatedLabel = [...container.querySelectorAll('*')].find(el =>
+                generatedLabel = [...container.querySelectorAll('*')].filter(el =>
                   /^Вот сгенерированное изображение\\.?$/i.test((el.innerText || '').trim())
-                ) || null;
+                ).at(-1) || null;
                 // Keep the whole answer scope: Google places "other variants" after
                 // the primary Nano Banana image, outside the primary image's wrapper.
                 // The size and document-order checks below exclude page chrome and
