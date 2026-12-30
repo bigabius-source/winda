@@ -690,17 +690,6 @@ class BrowserBridge:
             "url": page.url,
         }
 
-    def _open_ai_mode_worker(self) -> dict[str, Any]:
-        """Open or reuse the single background Google AI Mode tab."""
-        page = self._get_page()
-        return {"opened": True, "url": page.url}
-
-    def open_ai_mode(self) -> dict[str, Any]:
-        try:
-            return self._executor.submit(self._open_ai_mode_worker).result(timeout=45)
-        except TimeoutError as exc:
-            raise RuntimeError("Истекло время ожидания открытия Google AI Mode.") from exc
-
     def send_prompt(self, prompt: str) -> dict[str, Any]:
         try:
             return self._executor.submit(self._send_prompt_worker, prompt).result(timeout=600)
