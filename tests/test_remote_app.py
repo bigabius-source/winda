@@ -75,7 +75,9 @@ def test_chat_page_renders_links_and_images_as_separate_media():
 def test_chat_page_shows_animated_thinking_indicator():
     assert '.thinking-dots i' in remote_app._PAGE
     assert '@keyframes winda-pulse' in remote_app._PAGE
-    assert 'Winda обрабатывает запрос…' in remote_app._PAGE
+    assert 'Winda думает…' in remote_app._PAGE
+    assert 'Ответ Winda' in remote_app._PAGE
+    assert 'answerLabel.hidden=false' in remote_app._PAGE
     assert 'thinking.setAttribute("role","status")' in remote_app._PAGE
     assert 'thinking.setAttribute("aria-live","polite")' in remote_app._PAGE
 
