@@ -253,7 +253,7 @@ class BrowserBridge:
               let root = document.querySelector('main') || document.body;
               // Google sometimes renders the AI answer outside the selected <main>.
               if (!marker.test(root.innerText || '')) root = document.body;
-              const busyText = /(?:обрабатывает ваш запрос|(?:изображение|картинк[ау])\\s+(?:генерируется|создаётся)|generating|thinking\.{0,3})/i;
+              const busyText = /(?:обрабатывает ваш запрос|(?:изображение|картинк[ау])\\s+(?:генерируется|создаётся)|generating|thinking\\.{0,3})/i;
               const nodes = [...root.querySelectorAll('*')].filter((el) => {
                 const text = (el.innerText || '').trim();
                 return text && marker.test(text) && text.length < 30000;
