@@ -75,11 +75,6 @@ class FakeBrowser:
         }
         self.error = error
         self.queries = []
-        self.open_count = 0
-
-    def open_ai_mode(self):
-        self.open_count += 1
-        return {"opened": True, "url": "https://www.google.com/ai"}
 
     def send_prompt(self, prompt):
         self.queries.append(prompt)
@@ -97,7 +92,6 @@ def test_simple_message_always_passes_through_gemma_without_google():
 
     assert result == {"answer": "Ответ Gemma.", "links": [], "images": [], "url": ""}
     assert browser.queries == []
-    assert browser.open_count == 0
     request = client.calls[0][1]
     assert request["model"] == "gemma4:e2b"
     assert request["think"] is False
@@ -124,7 +118,6 @@ def test_current_information_request_forces_google_when_gemma_skips_tool_call():
 
     result = agent.process("Покажи погоду в Сочи на сегодня")
 
-    assert browser.open_count == 1
     assert browser.queries == ["Покажи погоду в Сочи на сегодня"]
     assert result["answer"] == "В Сочи сегодня дождь."
     assert len(client.calls) == 2
@@ -158,7 +151,6 @@ def test_google_tool_result_returns_to_gemma_and_media_stays_out_of_model_contex
 
     result = agent.process("Что известно сейчас?")
 
-    assert browser.open_count == 1
     assert browser.queries == ["Проверить актуальные сведения"]
     assert result["answer"] == "Очищенный ответ Gemma."
     assert result["links"] == browser.result["links"]
