@@ -72,6 +72,17 @@ def test_chat_page_renders_links_and_images_as_separate_media():
     assert 'reader.read()' in remote_app._PAGE
 
 
+def test_chat_page_shows_image_actions_only_for_valid_image_sources():
+    assert 'const source=typeof im.src==="string"?im.src.trim():""' in remote_app._PAGE
+    assert 'if(!/^(?:data:image\\/(?:png|jpe?g|webp|gif|avif);base64,|https?:\\/\\/)/i.test(source))continue;' in remote_app._PAGE
+    assert 'download.download="winda-image-"+(index+1)+"."+extension;' in remote_app._PAGE
+    assert 'download.textContent="Скачать"' in remote_app._PAGE
+    assert 'open.textContent="Открыть"' in remote_app._PAGE
+    assert 'open.target="_blank"' in remote_app._PAGE
+    assert 'if(wrap.childElementCount) a.append(wrap)' in remote_app._PAGE
+    assert '.image-actions{display:flex;gap:8px;flex-wrap:wrap}' in remote_app._PAGE
+
+
 def test_chat_page_shows_animated_thinking_indicator():
     assert '.thinking-dots i' in remote_app._PAGE
     assert '@keyframes winda-pulse' in remote_app._PAGE
