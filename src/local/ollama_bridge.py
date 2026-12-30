@@ -482,8 +482,8 @@ class OllamaBridge:
                     "tool_name": name or "google_ai_mode",
                     "content": json.dumps(tool_result, ensure_ascii=False),
                 })
-            if on_event:
-                on_event({"type": "status", "message": "Winda формирует ответ…"})
+            # Keep the execution status until Gemma's final answer arrives.
+            # A separate post-tool status can appear stuck during the final model pass.
 
         raise RuntimeError("Winda не завершила обработку запроса после выполнения инструмента.")
 
