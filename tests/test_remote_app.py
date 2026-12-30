@@ -542,7 +542,7 @@ def test_worker_rejects_redirect_to_standard_google_search(monkeypatch):
     bridge = remote_app.BrowserBridge.__new__(remote_app.BrowserBridge)
     monkeypatch.setattr(bridge, "_get_page", lambda: FakePage())
 
-    with pytest.raises(RuntimeError, match="обычная страница Google Search"):
+    with pytest.raises(RuntimeError, match="не вкладка Google AI Mode"):
         bridge._send_prompt_worker("Какая погода в Сочи?")
 
 
