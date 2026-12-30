@@ -359,7 +359,7 @@ class OllamaBridge:
         source_url = ""
         tool_call_count = 0
         if on_event:
-            on_event({"type": "status", "message": "Winda обрабатывает запрос…"})
+            on_event({"type": "status", "message": "Winda думает…" })
 
         # One model pass without Google, or a bounded tool loop followed by a final pass.
         for _ in range(self.max_tool_calls + 2):
@@ -477,7 +477,7 @@ class OllamaBridge:
                     "content": json.dumps(tool_result, ensure_ascii=False),
                 })
             if on_event:
-                on_event({"type": "status", "message": "Winda готовит ответ…"})
+                on_event({"type": "status", "message": "Winda формирует ответ…"})
 
         raise RuntimeError("Winda не завершила обработку запроса после выполнения инструмента.")
 
