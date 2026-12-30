@@ -369,7 +369,7 @@ def test_gemma_final_answer_streams_to_event_callback():
     assert events[0]["type"] == "status"
 
 
-def test_streamed_tool_call_resets_preamble_and_streams_gemma_final():
+def test_streamed_tool_call_discards_preamble_and_streams_only_gemma_final():
     client = FakeClient([
         [
             {"message": {"role": "assistant", "content": "Сейчас поищу."}, "done": False},
@@ -387,13 +387,17 @@ def test_streamed_tool_call_resets_preamble_and_streams_gemma_final():
 
     assert result["answer"] == "Очищенный ответ."
     assert browser.queries == ["Проверить"]
-    assert any(event["type"] == "reset" for event in events)
+    assert not any(event["type"] == "reset" for event in events)
     assert any(event.get("message") == "Winda выполняет запрос…" for event in events)
     statuses = [event["message"] for event in events if event["type"] == "status"]
     assert statuses == ["Winda думает…", "Winda выполняет запрос…", "Winda формирует ответ…"]
     assert "Очищенный ответ." == "".join(
         event["content"] for event in events if event["type"] == "delta"
-    ).replace("Сейчас поищу.", "")
+    )
+    assert not any(
+        event.get("content") == "Сейчас поищу."
+        for event in events if event["type"] == "delta"
+    )
 
 
 
