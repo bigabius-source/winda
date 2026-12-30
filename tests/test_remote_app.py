@@ -72,12 +72,12 @@ def test_chat_page_renders_links_and_images_as_separate_media():
     assert 'reader.read()' in remote_app._PAGE
 
 
-def test_chat_page_shows_animated_thinking_indicator():
-    assert '.thinking-dots i' in remote_app._PAGE
-    assert '@keyframes winda-pulse' in remote_app._PAGE
-    assert 'Winda обрабатывает запрос…' in remote_app._PAGE
-    assert 'thinking.setAttribute("role","status")' in remote_app._PAGE
-    assert 'thinking.setAttribute("aria-live","polite")' in remote_app._PAGE
+def test_chat_page_does_not_show_a_thinking_indicator():
+    assert ".thinking-dots" not in remote_app._PAGE
+    assert "@keyframes winda-pulse" not in remote_app._PAGE
+    assert "Winda обрабатывает запрос…" not in remote_app._PAGE
+    assert 'thinking.setAttribute("role","status")' not in remote_app._PAGE
+    assert 'a.append(answerText)' in remote_app._PAGE
 
 
 def test_response_extractor_collects_answer_links_and_images():
