@@ -615,7 +615,7 @@ class BrowserBridge:
         box = self._prompt_box(page)
         box.fill(google_prompt)
         box.press("Enter")
-        deadline = time.monotonic() + (20 if image_prompt else 180)
+        deadline = time.monotonic() + (120 if image_prompt else 180)
         last_snapshot = ""
         stable_since = None
         result: dict[str, Any] = {"answer": "", "links": [], "images": []}
@@ -674,7 +674,7 @@ class BrowserBridge:
             break
         if image_prompt and not result.get("images"):
             raise RuntimeError(
-                "Google AI Mode не успел подготовить и скачать изображение за 20 секунд. "
+                "Google AI Mode не успел подготовить и скачать изображение за 120 секунд. "
                 "Проверьте вкладку Chrome и повторите запрос."
             )
         if not result.get("answer") and not result.get("images"):
