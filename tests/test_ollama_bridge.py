@@ -353,6 +353,9 @@ def test_tool_followup_reserves_context_for_google_result_and_final_answer():
         {"message": {"role": "assistant", "content": "Краткий итог."}},
     ])
     agent = OllamaBridge(browser, client=client)
+    settings = agent.get_settings()
+    settings["num_ctx"] = 8192
+    agent.apply_settings(settings)
     history = []
     for index in range(12):
         history.extend([
