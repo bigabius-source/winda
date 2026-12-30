@@ -403,15 +403,11 @@ def test_streamed_tool_call_resets_preamble_and_streams_gemma_final():
 
 
 
-def test_system_prompt_requires_opening_the_single_ai_mode_tab_before_search():
-    from local.ollama_bridge import (
-        GOOGLE_TOOL, OPEN_GOOGLE_AI_MODE_TOOL, SYSTEM_PROMPT,
-    )
+def test_system_prompt_uses_only_the_single_google_ai_mode_tool():
+    from local.ollama_bridge import GOOGLE_TOOL, SYSTEM_PROMPT
 
-    assert "сначала вызови open_google_ai_mode" in SYSTEM_PROMPT
-    assert "единственную вкладку Google AI Mode" in SYSTEM_PROMPT
-    assert "Не используй" in SYSTEM_PROMPT
-    assert OPEN_GOOGLE_AI_MODE_TOOL["function"]["name"] == "open_google_ai_mode"
+    assert "единственную переиспользуемую вкладку Google AI Mode" in SYSTEM_PROMPT
+    assert "Не используй обычный поиск" in SYSTEM_PROMPT
     assert GOOGLE_TOOL["function"]["name"] == "google_ai_mode"
 
 
