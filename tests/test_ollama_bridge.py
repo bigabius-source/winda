@@ -390,7 +390,8 @@ def test_streamed_tool_call_discards_preamble_and_streams_only_gemma_final():
     assert not any(event["type"] == "reset" for event in events)
     assert any(event.get("message") == "Winda выполняет запрос…" for event in events)
     statuses = [event["message"] for event in events if event["type"] == "status"]
-    assert statuses == ["Winda думает…", "Winda выполняет запрос…", "Winda формирует ответ…"]
+    assert statuses == ["Winda думает…", "Winda выполняет запрос…"]
+    assert not any("формирует ответ" in status for status in statuses)
     assert "Очищенный ответ." == "".join(
         event["content"] for event in events if event["type"] == "delta"
     )
