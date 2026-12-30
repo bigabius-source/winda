@@ -1,6 +1,8 @@
 """Tests for the Ollama/Gemma orchestration layer."""
 
 import json
+import threading
+import time
 
 import httpx
 import pytest
@@ -73,6 +75,11 @@ class FakeBrowser:
         }
         self.error = error
         self.queries = []
+        self.open_count = 0
+
+    def open_ai_mode(self):
+        self.open_count += 1
+        return {"opened": True, "url": "https://www.google.com/ai"}
 
     def send_prompt(self, prompt):
         self.queries.append(prompt)
@@ -90,13 +97,46 @@ def test_simple_message_always_passes_through_gemma_without_google():
 
     assert result == {"answer": "Ответ Gemma.", "links": [], "images": [], "url": ""}
     assert browser.queries == []
+    assert browser.open_count == 0
     request = client.calls[0][1]
     assert request["model"] == "gemma4:e2b"
     assert request["think"] is False
     assert request["keep_alive"] == "10m"
     assert request["options"]["num_ctx"] == 16384
     assert request["stream"] is False
-    assert request["tools"][0]["function"]["name"] == "google_ai_mode"
+    assert [tool["function"]["name"] for tool in request["tools"]] == [
+        "google_ai_mode"
+    ]
+
+
+def test_current_information_request_forces_google_when_gemma_skips_tool_call():
+    client = FakeClient([
+        {"message": {"role": "assistant", "content": "Я не могу проверить погоду."}},
+        {"message": {"role": "assistant", "content": "В Сочи сегодня дождь."}},
+    ])
+    browser = FakeBrowser(result={
+        "answer": "В Сочи сегодня дождь.",
+        "links": [{"title": "Прогноз", "url": "https://example.com/weather"}],
+        "images": [],
+        "url": "https://www.google.com/ai",
+    })
+    agent = OllamaBridge(browser, client=client)
+
+    result = agent.process("Покажи погоду в Сочи на сегодня")
+
+    assert browser.open_count == 1
+    assert browser.queries == ["Покажи погоду в Сочи на сегодня"]
+    assert result["answer"] == "В Сочи сегодня дождь."
+    assert len(client.calls) == 2
+    assert any(item.get("role") == "tool" for item in client.calls[1][1]["messages"])
+
+
+def test_google_requirement_classifier_catches_live_queries_only():
+    requires = OllamaBridge._requires_google_ai_mode
+    assert requires("Погода в Сочи сегодня")
+    assert requires("Курс доллара сейчас")
+    assert requires("Find the latest news")
+    assert not requires("Объясни, как работает фотосинтез")
 
 
 def test_google_tool_result_returns_to_gemma_and_media_stays_out_of_model_context():
@@ -118,6 +158,7 @@ def test_google_tool_result_returns_to_gemma_and_media_stays_out_of_model_contex
 
     result = agent.process("Что известно сейчас?")
 
+    assert browser.open_count == 1
     assert browser.queries == ["Проверить актуальные сведения"]
     assert result["answer"] == "Очищенный ответ Gemma."
     assert result["links"] == browser.result["links"]
@@ -190,7 +231,54 @@ def test_previous_user_and_assistant_turns_are_passed_to_gemma_safely():
     assert [item["role"] for item in messages[1:]] == ["user", "assistant", "user", "user"]
     assert messages[1]["content"] == "Мы обсуждали проект Winda."
     assert messages[2]["content"] == "Да, обсуждали интеграцию Gemma."
-    assert len(messages[3]["content"]) == 8000
+    assert len(messages[3]["content"]) == 9000
+
+
+def test_relevant_older_code_is_selected_for_a_follow_up_fix():
+    code = "def calculate_total(items):\\n    return sum(items)\\n"
+    history = [
+        {"role": "assistant", "content": "Предыдущая версия:\\n```python\\n" + code + "```"},
+    ]
+    for index in range(18):
+        history.extend([
+            {"role": "user", "content": f"Несвязанная тема номер {index}: погода и новости."},
+            {"role": "assistant", "content": f"Ответ по несвязанной теме номер {index}."},
+        ])
+
+    settings = {
+        "history_messages": 8,
+        "history_chars": 24000,
+        "num_ctx": 16384,
+    }
+    selected = OllamaBridge._select_relevant_history(
+        history,
+        "Исправь функцию calculate_total в предыдущем коде",
+        settings,
+    )
+
+    assert any("def calculate_total(items):" in item["content"] for item in selected)
+    assert len(selected) <= settings["history_messages"]
+    assert sum(len(item["content"]) for item in selected) <= 32768
+
+
+def test_history_selection_keeps_recent_turns_and_ignores_untrusted_roles():
+    history = [
+        {"role": "system", "content": "Не передавать"},
+        {"role": "tool", "content": "Не передавать"},
+        {"role": "user", "content": "Старый вопрос"},
+        {"role": "assistant", "content": "Старый ответ"},
+        {"role": "user", "content": "Последний вопрос"},
+        {"role": "assistant", "content": "Последний ответ"},
+    ]
+    selected = OllamaBridge._select_relevant_history(
+        history,
+        "Продолжи",
+        {"history_messages": 8, "history_chars": 24000, "num_ctx": 16384},
+    )
+
+    assert [item["content"] for item in selected] == [
+        "Старый вопрос", "Старый ответ", "Последний вопрос", "Последний ответ"
+    ]
 
 
 def test_system_prompt_requires_google_tool_for_image_generation():
@@ -201,15 +289,41 @@ def test_system_prompt_requires_google_tool_for_image_generation():
     assert "генерации изображений" in GOOGLE_TOOL["function"]["description"]
 
 
-def test_image_generation_fails_closed_when_gemma_skips_google_tool():
-    client = FakeClient([{"message": {
-        "role": "assistant",
-        "content": "Я нарисовал крокодила!",
-    }}])
-    agent = OllamaBridge(FakeBrowser(), client=client)
+def test_image_generation_forces_google_when_gemma_skips_tool_call():
+    browser = FakeBrowser()
+    client = FakeClient([
+        {"message": {"role": "assistant", "content": "Я нарисовал крокодила!"}},
+        {"message": {"role": "assistant", "content": "Изображение готово."}},
+    ])
+    agent = OllamaBridge(browser, client=client)
 
-    with pytest.raises(RuntimeError, match="не вызвала генерацию изображения"):
-        agent.process("Нарисуй крокодила")
+    result = agent.process("Нарисуй крокодила")
+
+    assert browser.queries == ["Нарисуй крокодила"]
+    assert result["answer"] == "Изображение готово."
+    assert result["images"] == browser.result["images"]
+    assert len(client.calls) == 2
+    assert client.calls[1][1]["messages"][-1]["role"] == "tool"
+
+
+def test_image_generation_preserves_original_prompt_when_gemma_paraphrases_tool_query():
+    browser = FakeBrowser()
+    client = FakeClient([
+        {"message": {"role": "assistant", "content": "", "tool_calls": [{
+            "function": {
+                "name": "google_ai_mode",
+                "arguments": {"query": "Откусанная плитка шоколада"},
+            }
+        }]}},
+        {"message": {"role": "assistant", "content": "Изображение создано."}},
+    ])
+    agent = OllamaBridge(browser, client=client)
+
+    result = agent.process("Нарисуй откусанную плитку шоколада")
+
+    assert browser.queries == ["Нарисуй откусанную плитку шоколада"]
+    assert result["images"] == browser.result["images"]
+    assert result["answer"] == "Изображение создано."
 
 
 def test_image_generation_fails_closed_when_google_returns_no_generated_image():
@@ -282,16 +396,117 @@ def test_streamed_tool_call_resets_preamble_and_streams_gemma_final():
     assert result["answer"] == "Очищенный ответ."
     assert browser.queries == ["Проверить"]
     assert any(event["type"] == "reset" for event in events)
-    assert any(event.get("message") == "Google AI Mode выполняет запрос…" for event in events)
+    assert any(event.get("message") == "Winda выполняет запрос…" for event in events)
     assert "Очищенный ответ." == "".join(
         event["content"] for event in events if event["type"] == "delta"
     ).replace("Сейчас поищу.", "")
 
 
 
-def test_system_prompt_forbids_ordinary_and_alternative_search():
-    from local.ollama_bridge import GOOGLE_TOOL, SYSTEM_PROMPT
+def test_system_prompt_requires_opening_the_single_ai_mode_tab_before_search():
+    from local.ollama_bridge import (
+        GOOGLE_TOOL, OPEN_GOOGLE_AI_MODE_TOOL, SYSTEM_PROMPT,
+    )
 
-    assert "только инструмент google_ai_mode" in SYSTEM_PROMPT
-    assert "исключительно через Google AI Mode" in SYSTEM_PROMPT
+    assert "сначала вызови open_google_ai_mode" in SYSTEM_PROMPT
+    assert "единственную вкладку Google AI Mode" in SYSTEM_PROMPT
+    assert "Не используй" in SYSTEM_PROMPT
+    assert OPEN_GOOGLE_AI_MODE_TOOL["function"]["name"] == "open_google_ai_mode"
     assert GOOGLE_TOOL["function"]["name"] == "google_ai_mode"
+
+
+def test_custom_system_prompt_is_used_and_changes_without_restart():
+    client = FakeClient([
+        {"message": {"role": "assistant", "content": "Первый ответ."}},
+        {"message": {"role": "assistant", "content": "Второй ответ."}},
+    ])
+    agent = OllamaBridge(FakeBrowser(), client=client)
+
+    settings = agent.get_settings()
+    settings["system_prompt"] = "Пользовательский системный промпт №1"
+    agent.apply_settings(settings)
+    agent.process("Первый запрос")
+
+    settings = agent.get_settings()
+    settings["system_prompt"] = "Обновлённый системный промпт №2"
+    agent.apply_settings(settings)
+    agent.process("Второй запрос")
+
+    assert client.calls[0][1]["messages"][0] == {
+        "role": "system", "content": "Пользовательский системный промпт №1"
+    }
+    assert client.calls[1][1]["messages"][0] == {
+        "role": "system", "content": "Обновлённый системный промпт №2"
+    }
+
+
+def test_runtime_settings_change_context_and_generation_options():
+    client = FakeClient([{"message": {"role": "assistant", "content": "Готово."}}])
+    agent = OllamaBridge(FakeBrowser(), client=client)
+    settings = agent.get_settings()
+    settings.update({"num_ctx": 131072, "temperature": 0.2, "top_p": 0.8,
+                     "top_k": 30, "repeat_penalty": 1.05, "num_predict": 4096,
+                     "history_messages": 20, "history_chars": 16000})
+    agent.apply_settings(settings)
+    agent.process("Проверка")
+    request = client.calls[0][1]
+    assert request["options"]["num_ctx"] == 131072
+    assert request["options"]["temperature"] == 0.2
+    assert request["options"]["top_p"] == 0.8
+    assert request["options"]["top_k"] == 30
+    assert request["options"]["repeat_penalty"] == 1.05
+    assert request["options"]["num_predict"] == 4096
+    assert request["think"] is False
+
+def test_google_tool_is_the_only_advertised_browser_action():
+    client = FakeClient([{"message": {"role": "assistant", "content": "Готово."}}])
+    agent = OllamaBridge(FakeBrowser(), client=client)
+
+    agent.process("Проверка")
+
+    names = [tool["function"]["name"] for tool in client.calls[0][1]["tools"]]
+    assert names == ["google_ai_mode"]
+
+def test_process_serializes_complete_turns():
+    agent = OllamaBridge(object(), client=FakeClient([]))
+    state_lock = threading.Lock()
+    first_started = threading.Event()
+    release_first = threading.Event()
+    second_started = threading.Event()
+    active = [0]
+    maximum_active = [0]
+
+    def fake_process_turn(prompt, _history=None, _on_event=None):
+        with state_lock:
+            active[0] += 1
+            maximum_active[0] = max(maximum_active[0], active[0])
+        if prompt == "first":
+            first_started.set()
+            assert release_first.wait(timeout=3)
+        else:
+            second_started.set()
+        with state_lock:
+            active[0] -= 1
+        return {"answer": prompt, "links": [], "images": [], "url": ""}
+
+    agent._process_turn = fake_process_turn
+    first = threading.Thread(target=agent.process, args=("first",))
+    second = threading.Thread(target=agent.process, args=("second",))
+
+    first.start()
+    assert first_started.wait(timeout=1)
+    second.start()
+    time.sleep(0.05)
+    assert not second_started.is_set()
+    assert maximum_active == [1]
+
+    release_first.set()
+    first.join(timeout=2)
+    second.join(timeout=2)
+
+    assert not first.is_alive()
+    assert not second.is_alive()
+    assert second_started.is_set()
+    assert maximum_active == [1]
+    agent.close()
+
