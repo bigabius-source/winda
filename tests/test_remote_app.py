@@ -75,7 +75,7 @@ def test_chat_page_renders_links_and_images_as_separate_media():
 def test_chat_page_shows_animated_thinking_indicator():
     assert '.thinking-dots i' in remote_app._PAGE
     assert '@keyframes winda-pulse' in remote_app._PAGE
-    assert 'Gemma анализирует запрос…' in remote_app._PAGE
+    assert 'Winda обрабатывает запрос…' in remote_app._PAGE
     assert 'thinking.setAttribute("role","status")' in remote_app._PAGE
     assert 'thinking.setAttribute("aria-live","polite")' in remote_app._PAGE
 
@@ -83,6 +83,8 @@ def test_chat_page_shows_animated_thinking_indicator():
 def test_response_extractor_collects_answer_links_and_images():
     source = inspect.getsource(remote_app.BrowserBridge._extract_response)
     assert "Ответ в режиме ИИ" in source
+    assert "Ответ в режиме ИИ(?:,\\\\s*исходный запрос)?" in source
+    assert "Ответ в режиме ИИ(?:,\\\\s*исходный запрос)?|AI Mode response" in source
     assert "querySelectorAll('a[href]')" in source
     assert "const imageSelector = 'img, [role=\"img\"], canvas" in source
     assert "canvas" in source
@@ -431,11 +433,11 @@ def test_chat_request_accepts_bounded_conversation_history():
     assert request.history[1]["content"] == "Первый ответ"
 
 
-def test_chat_request_rejects_more_than_eight_history_messages():
+def test_chat_request_rejects_more_than_forty_history_messages():
     with pytest.raises(Exception):
         remote_app.ChatRequest(
             prompt="Продолжи",
-            history=[{"role": "user", "content": str(index)} for index in range(9)],
+            history=[{"role": "user", "content": str(index)} for index in range(41)],
         )
 
 
@@ -444,7 +446,7 @@ def test_chat_stream_endpoint_emits_ndjson_events(monkeypatch):
         def process(self, prompt, history, on_event):
             assert prompt == "Потоковый запрос"
             assert history == []
-            on_event({"type": "status", "message": "Gemma анализирует запрос…"})
+            on_event({"type": "status", "message": "Winda обрабатывает запрос…"})
             on_event({"type": "delta", "content": "Готово."})
             return {"answer": "Готово.", "links": [], "images": [], "url": ""}
 
@@ -472,18 +474,62 @@ def test_ai_mode_url_rejects_standard_google_search_and_accepts_ai_mode():
     is_ai_mode = remote_app.BrowserBridge._is_ai_mode_url
 
     assert is_ai_mode("https://www.google.com/ai")
+    assert is_ai_mode("https://www.google.com/ai/")
+    assert is_ai_mode("https://www.google.com/ai?hl=ru")
+    # Google uses this internal route for active AI Mode conversations; the
+    # page-level response marker is required separately before using it.
     assert is_ai_mode("https://www.google.com/search?q=test&udm=50")
     assert not is_ai_mode("https://www.google.com/search?q=test")
     assert not is_ai_mode("https://www.google.com/search?q=test&udm=2")
+    assert not is_ai_mode("https://www.google.com/imghp?udm=50")
+    assert not is_ai_mode("https://www.google.com/ai/search")
+    assert not is_ai_mode("https://www.google.com.evil/ai")
     assert not is_ai_mode("https://www.bing.com/search?q=test")
+
+
+def test_internal_google_search_route_requires_verified_ai_mode_workspace():
+    class FakePage:
+        url = "https://www.google.com/search?q=test&udm=50"
+
+        def __init__(self, text, has_composer=False):
+            self.text = text
+            self.has_composer = has_composer
+
+        def evaluate(self, _script):
+            has_heading = bool(__import__("re").search(
+                r"(?:^|\n)\s*(?:Режим ИИ|AI Mode)\s*(?:\n|$)",
+                self.text,
+                __import__("re").IGNORECASE,
+            ))
+            has_controls = bool(__import__("re").search(
+                r"(?:Новый чат|Поиск цепочек|New chat|Search threads)",
+                self.text,
+                __import__("re").IGNORECASE,
+            ))
+            has_response = bool(__import__("re").search(
+                r"(?:Ответ в режиме ИИ|AI Mode response)",
+                self.text,
+                __import__("re").IGNORECASE,
+            ))
+            return has_response or (has_heading and has_controls and self.has_composer)
+
+    is_ai_mode_page = remote_app.BrowserBridge._is_ai_mode_page
+    assert not is_ai_mode_page(FakePage("Обычные результаты поиска Google"))
+    # A Search page may link to AI Mode in its navigation; that alone is not enough.
+    assert not is_ai_mode_page(FakePage("Режим ИИ\nОбычные результаты поиска Google"))
+    assert not is_ai_mode_page(FakePage("Режим ИИ\nНовый чат\nПоиск цепочек", False))
+    assert is_ai_mode_page(FakePage("Режим ИИ\nНовый чат\nПоиск цепочек", True))
+    assert is_ai_mode_page(FakePage("Ответ в режиме ИИ, исходный запрос: test"))
 
 
 def test_response_extractor_does_not_accept_google_ai_overview_as_ai_mode():
     source = inspect.getsource(remote_app.BrowserBridge._extract_response)
 
     assert "AI Overview" not in source
-    assert "currentUrl.searchParams.get('udm') === '50'" in source
-    assert "if (!isAiModeUrl) return" in source
+    assert "currentPath === '/ai'" in source
+    assert "currentPath === '/search'" in source
+    assert "hasAiModeResponse" in source
+    assert "if (!isAiModeRoute" in source
 
 
 def test_worker_rejects_redirect_to_standard_google_search(monkeypatch):
@@ -498,3 +544,202 @@ def test_worker_rejects_redirect_to_standard_google_search(monkeypatch):
 
     with pytest.raises(RuntimeError, match="обычная страница Google Search"):
         bridge._send_prompt_worker("Какая погода в Сочи?")
+
+
+def test_custom_system_prompt_is_saved_and_reloaded(tmp_path, monkeypatch):
+    settings_file = tmp_path / "winda_settings.json"
+    original = remote_app.ollama_agent.get_settings()
+    monkeypatch.setattr(remote_app, "DATA_DIR", tmp_path)
+    monkeypatch.setattr(remote_app, "SETTINGS_FILE", settings_file)
+    monkeypatch.setattr(remote_app, "_authorize", lambda _pin: None)
+
+    try:
+        response = asyncio.run(remote_app.save_settings(
+            {"system_prompt": "Мой постоянный промпт для Gemma"}, "12345678"
+        ))
+        assert response["ok"] is True
+        assert json.loads(settings_file.read_text(encoding="utf-8"))["system_prompt"] == (
+            "Мой постоянный промпт для Gemma"
+        )
+        assert remote_app.ollama_agent.get_settings()["system_prompt"] == (
+            "Мой постоянный промпт для Gemma"
+        )
+
+        changed = remote_app.ollama_agent.get_settings()
+        changed["system_prompt"] = "Временное значение"
+        remote_app.ollama_agent.apply_settings(changed)
+        remote_app._load_settings()
+        assert remote_app.ollama_agent.get_settings()["system_prompt"] == (
+            "Мой постоянный промпт для Gemma"
+        )
+    finally:
+        remote_app.ollama_agent.apply_settings(original)
+
+
+def test_settings_validation_accepts_maximum_model_context():
+    settings = remote_app._validated_settings(
+        {"num_ctx": 131072, "history_messages": 24, "history_chars": 16000,
+         "temperature": 0.25, "system_prompt": "Промпт Winda"},
+        remote_app.ollama_agent.get_settings(),
+    )
+    assert settings["num_ctx"] == 131072
+    assert settings["history_messages"] == 24
+    assert settings["history_chars"] == 16000
+    assert settings["system_prompt"] == "Промпт Winda"
+
+
+def test_settings_validation_rejects_context_above_model_window():
+    with pytest.raises(HTTPException) as error:
+        remote_app._validated_settings({"num_ctx": 131073}, remote_app.ollama_agent.get_settings())
+    assert error.value.status_code == 422
+
+
+
+def test_user_error_sanitizer_hides_google_and_gemma_identifiers():
+    clean = remote_app._sanitize_user_error(
+        "Google скачал пустой файл; gemma4:e2b вернула ошибку на google.com"
+    )
+    assert "Google" not in clean
+    assert "google.com" not in clean
+    assert "gemma4:e2b" not in clean
+    assert "внешний источник" in clean
+    assert "выбранная модель" in clean
+
+
+def test_browser_worker_keeps_ai_mode_in_background():
+    source = inspect.getsource(remote_app.BrowserBridge._get_page)
+    worker = inspect.getsource(remote_app.BrowserBridge._send_prompt_worker)
+    assert '"background": True' in source
+    assert 'Target.createTarget' in source
+    assert 'page.bring_to_front()' not in worker
+
+
+def test_browser_bridge_reuses_the_same_ai_mode_tab_for_follow_up_turns(monkeypatch):
+    class FakePage:
+        url = "https://www.google.com/ai"
+
+        def is_closed(self):
+            return False
+
+    class FakeContext:
+        pages = [FakePage()]
+
+    class FakeBrowser:
+        contexts = [FakeContext()]
+
+        def is_connected(self):
+            return True
+
+        def new_browser_cdp_session(self):
+            raise AssertionError("A new tab must not be created for a follow-up turn")
+
+    bridge = remote_app.BrowserBridge.__new__(remote_app.BrowserBridge)
+    bridge._playwright = object()
+    bridge._browser = FakeBrowser()
+    bridge._page = None
+    bridge.cdp_url = "remote-debugging://chrome"
+    monkeypatch.setattr(
+        remote_app.BrowserBridge,
+        "_is_ai_mode_page",
+        staticmethod(lambda page: page.url == "https://www.google.com/ai"),
+    )
+
+    first_turn_page = bridge._get_page()
+    second_turn_page = bridge._get_page()
+
+    assert first_turn_page is second_turn_page
+    assert first_turn_page is FakeBrowser.contexts[0].pages[0]
+
+
+
+def test_browser_bridge_reuses_existing_google_search_tab_instead_of_opening_another(monkeypatch):
+    class FakePage:
+        def __init__(self):
+            self.url = "https://www.google.com/search?q=old+query"
+            self.navigations = []
+
+        def is_closed(self):
+            return False
+
+        def goto(self, url, **_kwargs):
+            self.navigations.append(url)
+            self.url = url
+
+    page = FakePage()
+
+    class FakeContext:
+        pages = [page]
+
+    class FakeBrowser:
+        contexts = [FakeContext()]
+
+        def is_connected(self):
+            return True
+
+        def new_browser_cdp_session(self):
+            raise AssertionError("An existing Google tab must be reused")
+
+    bridge = remote_app.BrowserBridge.__new__(remote_app.BrowserBridge)
+    bridge._playwright = object()
+    bridge._browser = FakeBrowser()
+    bridge._page = None
+    bridge.cdp_url = "remote-debugging://chrome"
+
+    selected = bridge._get_page()
+
+    assert selected is page
+    assert page.url == remote_app.AI_MODE_URL
+    assert page.navigations == [remote_app.AI_MODE_URL]
+    assert len(FakeBrowser.contexts[0].pages) == 1
+    assert bridge._get_page() is page
+    assert len(FakeBrowser.contexts[0].pages) == 1
+
+
+def test_browser_bridge_reuses_internal_ai_mode_route_without_dom_marker(monkeypatch):
+    class FakePage:
+        url = "https://www.google.com/search?udm=50&aep=11"
+
+        def is_closed(self):
+            return False
+
+        def goto(self, *_args, **_kwargs):
+            raise AssertionError("An existing AI Mode route must not be navigated away")
+
+    page = FakePage()
+
+    class FakeContext:
+        pages = [page]
+
+    class FakeBrowser:
+        contexts = [FakeContext()]
+
+        def is_connected(self):
+            return True
+
+        def new_browser_cdp_session(self):
+            raise AssertionError("An existing AI Mode route must be reused")
+
+    bridge = remote_app.BrowserBridge.__new__(remote_app.BrowserBridge)
+    bridge._playwright = object()
+    bridge._browser = FakeBrowser()
+    bridge._page = None
+    bridge.cdp_url = "remote-debugging://chrome"
+
+    assert bridge._get_page() is page
+    assert bridge._get_page() is page
+    assert len(FakeBrowser.contexts[0].pages) == 1
+
+
+def test_settings_keep_actual_ollama_model_names_visible():
+    assert '$(id).value=key==="extra_options"' in remote_app._PAGE
+    assert 'value="gemma4:e2b"' not in remote_app._PAGE
+    assert 'value==="Winda"' not in remote_app._PAGE
+
+def test_settings_ui_exposes_prompt_context_and_connection_controls():
+    assert "Настройки Winda" in remote_app._PAGE
+    assert "Системный промпт Winda" in remote_app._PAGE
+    assert 'id="numCtx"' in remote_app._PAGE
+    assert 'id="saveSettings"' in remote_app._PAGE
+    assert 'id="testOllama"' in remote_app._PAGE
+    assert "LAN · Gemma + Google" not in remote_app._PAGE
+    assert "Gemma анализирует запрос" not in remote_app._PAGE
