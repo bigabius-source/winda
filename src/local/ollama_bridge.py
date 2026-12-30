@@ -245,6 +245,45 @@ class OllamaBridge:
                 known.add(item.get(key))
 
     @staticmethod
+    def _compact_history_for_tool_followup(
+        messages: list[dict[str, Any]], settings: dict[str, Any]
+    ) -> None:
+        """Reserve context for the external result and Gemma's final answer."""
+        if len(messages) < 4 or messages[0].get("role") != "system":
+            return
+        current_user_index = max(
+            (i for i, item in enumerate(messages) if item.get("role") == "user"),
+            default=0,
+        )
+        if current_user_index <= 1:
+            return
+
+        # The Google result is appended after the current user message. Keep only
+        # a small, recent slice of older chat so it cannot crowd out that result.
+        budget = max(2000, min(12000, int(settings["num_ctx"]) // 5))
+        selected: list[dict[str, Any]] = []
+        used = 0
+        for item in reversed(messages[1:current_user_index]):
+            if item.get("role") not in {"user", "assistant"}:
+                continue
+            content = item.get("content")
+            if not isinstance(content, str) or not content:
+                continue
+            remaining = budget - used
+            if remaining <= 0:
+                break
+            if len(content) > remaining:
+                content = content[-remaining:]
+            selected.append({"role": item["role"], "content": content})
+            used += len(content)
+        selected.reverse()
+        messages[:] = [
+            messages[0],
+            *selected,
+            *messages[current_user_index:],
+        ]
+
+    @staticmethod
     def _select_relevant_history(
         history: list[dict[str, Any]] | None,
         prompt: str,
@@ -459,9 +498,15 @@ class OllamaBridge:
                                 for item in result.get("images", [])[:12]
                                 if isinstance(item, dict)
                             ]
+                            # Keep the post-tool prompt bounded. The final Gemma
+                            # pass must have room for the system prompt, current request,
+                            # tool protocol and its own answer inside num_ctx.
+                            answer_limit = max(
+                                6000, min(18000, int(settings["num_ctx"]) * 3 // 4)
+                            )
                             tool_result = {
-                                "answer": str(result.get("answer") or "")[:18000],
-                                "links": result.get("links", [])[:20],
+                                "answer": str(result.get("answer") or "")[:answer_limit],
+                                "links": result.get("links", [])[:12],
                                 "images": image_metadata,
                             }
                         except Exception as exc:
@@ -476,6 +521,9 @@ class OllamaBridge:
                     "tool_name": name or "google_ai_mode",
                     "content": json.dumps(tool_result, ensure_ascii=False),
                 })
+            # Drop older turns before the next model pass. Keep the current
+            # request and every tool exchange, but reserve context for the result.
+            self._compact_history_for_tool_followup(messages, settings)
             if on_event:
                 on_event({"type": "status", "message": "Winda готовит ответ…"})
 

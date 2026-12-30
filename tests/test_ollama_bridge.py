@@ -336,6 +336,46 @@ def test_image_generation_fails_closed_when_google_returns_no_generated_image():
         agent.process("Нарисуй крокодила")
 
 
+def test_tool_followup_reserves_context_for_google_result_and_final_answer():
+    browser = FakeBrowser(result={
+        "answer": "Актуальный результат. " * 1000,
+        "links": [{"title": "Источник", "url": "https://example.com/source"}],
+        "images": [],
+        "url": "https://www.google.com/ai",
+    })
+    client = FakeClient([
+        {"message": {"role": "assistant", "content": "", "tool_calls": [{
+            "function": {
+                "name": "google_ai_mode",
+                "arguments": {"query": "Найди актуальные данные"},
+            }
+        }]}},
+        {"message": {"role": "assistant", "content": "Краткий итог."}},
+    ])
+    agent = OllamaBridge(browser, client=client)
+    settings = agent.get_settings()
+    settings["num_ctx"] = 8192
+    agent.apply_settings(settings)
+    history = []
+    for index in range(12):
+        history.extend([
+            {"role": "user", "content": f"Старый вопрос {index}: " + "x" * 1000},
+            {"role": "assistant", "content": f"Старый ответ {index}: " + "y" * 1000},
+        ])
+
+    result = agent.process("Найди актуальные данные", history=history)
+
+    assert result["answer"] == "Краткий итог."
+    followup = client.calls[1][1]["messages"]
+    prior = followup[1:next(
+        i for i, item in enumerate(followup) if item["role"] == "user"
+    )]
+    assert sum(len(item["content"]) for item in prior) <= 2000
+    tool_payload = json.loads(followup[-1]["content"])
+    assert len(tool_payload["answer"]) <= 6144
+    assert "Актуальный результат." in tool_payload["answer"]
+
+
 def test_empty_gemma_stream_retries_once_without_streaming():
     client = FakeClient([
         [],
