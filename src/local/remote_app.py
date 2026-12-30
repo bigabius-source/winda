@@ -29,6 +29,7 @@ from local.ollama_bridge import OllamaBridge
 
 DATA_DIR = Path.home() / ".local2"
 ACCESS_FILE = DATA_DIR / "remote_access.json"
+SETTINGS_FILE = DATA_DIR / "winda_settings.json"
 DEFAULT_CDP_URL = "remote-debugging://chrome"
 AI_MODE_URL = "https://www.google.com/ai"
 PORT = 8765
@@ -56,7 +57,7 @@ def _load_or_create_pin() -> str:
 
 class ChatRequest(BaseModel):
     prompt: str = Field(min_length=1, max_length=12000)
-    history: list[dict[str, str]] = Field(default_factory=list, max_length=8)
+    history: list[dict[str, str]] = Field(default_factory=list, max_length=40)
 
 
 class BrowserBridge:
@@ -116,19 +117,77 @@ class BrowserBridge:
             raise RuntimeError("Chrome подключён, но доступный профиль не найден.")
         context = self._browser.contexts[0]
         if self._page is None or self._page.is_closed():
+            # Reuse the existing AI Mode conversation first. If there is no
+            # AI Mode page yet, repurpose an existing Google tab instead of
+            # creating another tab on every retry or after a DOM-marker change.
             self._page = next(
-                (p for p in context.pages if "google." in p.url and "/ai" in p.url),
+                (page for page in context.pages if self._is_ai_mode_url(page.url)),
                 None,
             )
             if self._page is None:
                 self._page = next(
-                    (p for p in context.pages if p.url.startswith("https://www.google.")),
+                    (
+                        page for page in context.pages
+                        if (urlsplit(page.url).hostname or "").lower() == "google.com"
+                        or (urlsplit(page.url).hostname or "").lower().endswith(".google.com")
+                    ),
                     None,
                 )
+
             if self._page is None:
-                self._page = context.new_page()
-        if "/ai" not in self._page.url:
-            self._page.goto(AI_MODE_URL, wait_until="domcontentloaded", timeout=30000)
+                # No Google tab exists: create exactly one background target.
+                # Keep its Page object even while Chrome initially reports about:blank.
+                existing_pages = set(context.pages)
+                created_pages = []
+
+                def remember_new_page(page) -> None:
+                    created_pages.append(page)
+
+                context.on("page", remember_new_page)
+                cdp = self._browser.new_browser_cdp_session()
+                try:
+                    cdp.send(
+                        "Target.createTarget",
+                        {"url": AI_MODE_URL, "background": True},
+                    )
+                finally:
+                    cdp.detach()
+                deadline = time.monotonic() + 15
+                try:
+                    while time.monotonic() < deadline:
+                        self._page = next(
+                            (page for page in created_pages if page not in existing_pages),
+                            None,
+                        ) or next(
+                            (page for page in context.pages if page not in existing_pages),
+                            None,
+                        )
+                        if self._page is not None:
+                            break
+                        time.sleep(0.05)
+                finally:
+                    context.remove_listener("page", remember_new_page)
+                if self._page is None:
+                    raise RuntimeError(
+                        "Не удалось создать фоновую вкладку Google AI Mode."
+                    )
+
+        # Route identity is the stable contract. DOM labels and response markers
+        # are presentation details and must not cause Winda to reject a valid tab.
+        if not self._is_ai_mode_url(self._page.url):
+            self._page.goto(
+                AI_MODE_URL,
+                wait_until="domcontentloaded",
+                timeout=30000,
+            )
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline and not self._is_ai_mode_url(self._page.url):
+            time.sleep(0.1)
+        if not self._is_ai_mode_url(self._page.url):
+            raise RuntimeError(
+                "Chrome не перешёл на маршрут Google AI Mode. "
+                "Проверьте доступ к AI Mode и при необходимости подтвердите CAPTCHA."
+            )
         return self._page
 
     @staticmethod
@@ -139,11 +198,41 @@ class BrowserBridge:
             host = (parsed.hostname or "").lower()
             if not (host == "google.com" or host.endswith(".google.com")):
                 return False
-            return (
-                parsed.path.rstrip("/") == "/ai"
-                or parse_qs(parsed.query).get("udm") == ["50"]
+            path = parsed.path.rstrip("/")
+            # Google can move an active AI Mode conversation to its internal
+            # /search?udm=50 route. That route is accepted only after the page-level
+            # AI Mode response marker is verified by _is_ai_mode_page().
+            return path == "/ai" or (
+                path == "/search" and parse_qs(parsed.query).get("udm") == ["50"]
             )
         except ValueError:
+            return False
+
+    @staticmethod
+    def _is_ai_mode_page(page) -> bool:
+        """Verify the AI Mode UI when Google uses its internal conversation URL."""
+        if not BrowserBridge._is_ai_mode_url(page.url):
+            return False
+        if urlsplit(page.url).path.rstrip("/") == "/ai":
+            return True
+        try:
+            return bool(page.evaluate(
+                """() => {
+                  const text = document.body?.innerText || '';
+                  // The internal /search?udm=50 route is also used by AI Mode's
+                  // empty landing screen, where no response marker exists yet.
+                  // Require the actual AI Mode workspace plus its composer and
+                  // chat controls; a normal Search page must never pass this test.
+                  const hasWorkspaceHeading = /(?:^|\\n)\\s*(?:Режим ИИ|AI Mode)\\s*(?:\\n|$)/i.test(text);
+                  const hasChatControls = /(?:Новый чат|Поиск цепочек|New chat|Search threads)/i.test(text);
+                  const hasComposer = !!document.querySelector(
+                    'textarea, [contenteditable="true"][role="textbox"], [contenteditable="true"]'
+                  );
+                  const hasResponseMarker = /(?:Ответ в режиме ИИ|AI Mode response)/i.test(text);
+                  return hasResponseMarker || (hasWorkspaceHeading && hasChatControls && hasComposer);
+                }"""
+            ))
+        except Exception:
             return False
 
     @staticmethod
@@ -151,12 +240,17 @@ class BrowserBridge:
         """Extract the latest AI response and its media/links, not the Google page chrome."""
         return page.evaluate(
             """async (prompt) => {
-              let root = document.querySelector('main') || document.body;
-              const marker = /(?:Ответ в режиме ИИ, исходный запрос|AI Mode response)/i;
+              const marker = /(?:Ответ в режиме ИИ(?:,\\s*исходный запрос)?|AI Mode response)/i;
               const currentUrl = new URL(location.href);
-              const isAiModeUrl = currentUrl.pathname.replace(/\\/+$/, '') === '/ai' ||
-                currentUrl.searchParams.get('udm') === '50';
-              if (!isAiModeUrl) return {answer: '', links: [], images: [], busy: false, mediaPending: false};
+              const currentPath = currentUrl.pathname.replace(/\\/+$/, '');
+              const isAiModeRoute = currentPath === '/ai' ||
+                (currentPath === '/search' && currentUrl.searchParams.get('udm') === '50');
+              const hasAiModeResponse = /(?:Ответ в режиме ИИ|AI Mode response)/i
+                .test(document.body?.innerText || '');
+              if (!isAiModeRoute || (currentPath !== '/ai' && !hasAiModeResponse)) {
+                return {answer: '', links: [], images: [], busy: false, mediaPending: false};
+              }
+              let root = document.querySelector('main') || document.body;
               // Google sometimes renders the AI answer outside the selected <main>.
               if (!marker.test(root.innerText || '')) root = document.body;
               const busyText = /(?:обрабатывает ваш запрос|(?:изображение|картинк[ау])\\s+(?:генерируется|создаётся)|generating|thinking\.{0,3})/i;
@@ -220,7 +314,7 @@ class BrowserBridge:
               // Google also builds navigation and controls from generic DIVs. Start after
               // the explicit AI response marker instead of enumerating every page label.
               const markerLineIndex = lines.findIndex(line =>
-                /^(?:Ответ в режиме ИИ, исходный запрос|AI Mode response)/i.test(line)
+                /^(?:Ответ в режиме ИИ(?:,\\s*исходный запрос)?|AI Mode response)/i.test(line)
               );
               // Without the marker, return nothing rather than leaking the surrounding page.
               const responseLines = markerLineIndex >= 0 ? lines.slice(markerLineIndex + 1) : [];
@@ -246,7 +340,7 @@ class BrowserBridge:
                 }
                 if (/^\\[(?:Начало|Конец) выделения\\]$/i.test(line)) continue;
                 if (line === prompt || line.includes('Чат в режиме ИИ:')) continue;
-                if (/^(?:Ответ в режиме ИИ, исходный запрос|AI Mode response|Перейти к предыдущему запросу|Ответ от режима ИИ готов\\.?|Справка по использованию специальных возможностей)$/i.test(line)) continue;
+                if (/^(?:Ответ в режиме ИИ(?:,\\s*исходный запрос)?|AI Mode response|Перейти к предыдущему запросу|Ответ от режима ИИ готов\\.?|Справка по использованию специальных возможностей)$/i.test(line)) continue;
                 if (/^(?:Экспортировать в Таблицы|Экспорт в Google Таблицы…?|Таблица создана\\.?|Открыть Таблицы|Показать все|Свернуть|Общее|0 файлов)$/i.test(line)) continue;
                 if (/^(?:Скопировано|Не удалось скопировать|Не удалось перенести таблицу|Повторите попытку позже|Копировать|Поделиться|Хороший ответ|Плохой ответ|Об этом ответе|Спасибо, что сообщили нам)/i.test(line)) continue;
                 if (/^(?:Google Погода|Google Weather)$/i.test(line)) continue;
@@ -511,10 +605,9 @@ class BrowserBridge:
 
     def _send_prompt_worker(self, prompt: str) -> dict[str, Any]:
         page = self._get_page()
-        page.bring_to_front()
         if not self._is_ai_mode_url(page.url):
             raise RuntimeError(
-                "Открыта обычная страница Google Search вместо Google AI Mode. "
+                "Открыта не вкладка Google AI Mode. "
                 "Winda не будет отправлять запрос в обычный поиск."
             )
         image_prompt = self._expects_generated_image(prompt)
@@ -530,8 +623,8 @@ class BrowserBridge:
             time.sleep(0.25 if image_prompt else 1)
             if not self._is_ai_mode_url(page.url):
                 raise RuntimeError(
-                    "Google открыл обычную страницу поиска вместо Google AI Mode. "
-                    "Перейдите на вкладку Google AI Mode и повторите запрос."
+                    "Google покинул маршрут AI Mode во время запроса. "
+                    "Проверьте вкладку Chrome и повторите запрос."
                 )
             try:
                 current = self._extract_response(page, google_prompt)
@@ -597,6 +690,17 @@ class BrowserBridge:
             "url": page.url,
         }
 
+    def _open_ai_mode_worker(self) -> dict[str, Any]:
+        """Open or reuse the single background Google AI Mode tab."""
+        page = self._get_page()
+        return {"opened": True, "url": page.url}
+
+    def open_ai_mode(self) -> dict[str, Any]:
+        try:
+            return self._executor.submit(self._open_ai_mode_worker).result(timeout=45)
+        except TimeoutError as exc:
+            raise RuntimeError("Истекло время ожидания открытия Google AI Mode.") from exc
+
     def send_prompt(self, prompt: str) -> dict[str, Any]:
         try:
             return self._executor.submit(self._send_prompt_worker, prompt).result(timeout=600)
@@ -622,6 +726,75 @@ PIN = _load_or_create_pin()
 CDP_URL = os.environ.get("WINDA_CDP_URL", DEFAULT_CDP_URL)
 bridge = BrowserBridge(CDP_URL)
 ollama_agent = OllamaBridge(bridge)
+
+
+def _validated_settings(payload: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
+    values = dict(current)
+    if "base_url" in payload:
+        url = str(payload["base_url"]).strip().rstrip("/")
+        parsed = urlsplit(url)
+        if parsed.scheme not in {"http", "https"} or not parsed.netloc or parsed.username or parsed.password:
+            raise HTTPException(status_code=422, detail="Укажите корректный адрес сервера.")
+        values["base_url"] = url
+    if "model" in payload:
+        model = str(payload["model"]).strip()
+        if not model or len(model) > 120:
+            raise HTTPException(status_code=422, detail="Укажите корректное имя модели.")
+        values["model"] = model
+    if "system_prompt" in payload:
+        prompt = str(payload["system_prompt"])
+        if not prompt.strip() or len(prompt) > 30000:
+            raise HTTPException(status_code=422, detail="Промпт должен содержать от 1 до 30000 символов.")
+        values["system_prompt"] = prompt
+    ranges = {
+        "num_ctx": (4096, 131072, int), "history_messages": (2, 40, int),
+        "history_chars": (1000, 32000, int), "temperature": (0.0, 2.0, float),
+        "top_p": (0.0, 1.0, float), "top_k": (1, 200, int),
+        "repeat_penalty": (0.5, 2.0, float), "seed": (-1, 2147483647, int),
+        "num_predict": (64, 32768, int), "timeout_seconds": (30, 600, int),
+    }
+    for key, (minimum, maximum, kind) in ranges.items():
+        if key in payload:
+            try:
+                value = kind(payload[key])
+            except (TypeError, ValueError):
+                raise HTTPException(status_code=422, detail=f"Некорректное значение параметра {key}.")
+            if not minimum <= value <= maximum:
+                raise HTTPException(status_code=422, detail=f"Параметр {key} вне допустимого диапазона.")
+            values[key] = value
+    if "extra_options" in payload:
+        extra = payload["extra_options"]
+        if isinstance(extra, str):
+            try:
+                extra = json.loads(extra)
+            except ValueError as exc:
+                raise HTTPException(status_code=422, detail="Дополнительные параметры должны быть корректным JSON.") from exc
+        if not isinstance(extra, dict) or len(extra) > 50:
+            raise HTTPException(status_code=422, detail="Дополнительные параметры должны быть JSON-объектом до 50 полей.")
+        reserved = {"num_ctx", "temperature", "top_p", "top_k", "repeat_penalty", "seed", "num_predict"}
+        if reserved.intersection(extra):
+            raise HTTPException(status_code=422, detail="Основные параметры задаются отдельными полями.")
+        if len(json.dumps(extra, ensure_ascii=False)) > 8000:
+            raise HTTPException(status_code=422, detail="Слишком большой блок дополнительных параметров.")
+        values["extra_options"] = extra
+    if "keep_alive" in payload:
+        keep_alive = str(payload["keep_alive"]).strip()
+        if not keep_alive or len(keep_alive) > 32:
+            raise HTTPException(status_code=422, detail="Некорректное значение времени удержания модели.")
+        values["keep_alive"] = keep_alive
+    return values
+
+
+def _load_settings() -> None:
+    try:
+        payload = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
+        if isinstance(payload, dict):
+            ollama_agent.apply_settings(_validated_settings(payload, ollama_agent.get_settings()))
+    except (OSError, ValueError, TypeError, HTTPException):
+        pass
+
+
+_load_settings()
 @asynccontextmanager
 async def _lifespan(_app):
     yield
@@ -652,7 +825,55 @@ async def login(payload: dict[str, str]) -> dict[str, bool]:
 @app.get("/api/status")
 async def status(x_winda_pin: str | None = Header(default=None)) -> dict[str, Any]:
     _authorize(x_winda_pin)
-    return {"service": "online", "cdp_url": CDP_URL, "browser": "connection checked on send"}
+    return {"service": "online", "browser": "connection checked on send"}
+
+
+@app.get("/api/settings")
+async def get_settings(x_winda_pin: str | None = Header(default=None)) -> dict[str, Any]:
+    _authorize(x_winda_pin)
+    return ollama_agent.get_settings()
+
+
+@app.put("/api/settings")
+async def save_settings(payload: dict[str, Any], x_winda_pin: str | None = Header(default=None)) -> dict[str, Any]:
+    _authorize(x_winda_pin)
+    settings = _validated_settings(payload, ollama_agent.get_settings())
+    DATA_DIR.mkdir(parents=True, exist_ok=True)
+    temporary = SETTINGS_FILE.with_suffix(".tmp")
+    temporary.write_text(json.dumps(settings, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    os.replace(temporary, SETTINGS_FILE)
+    ollama_agent.apply_settings(settings)
+    return {"ok": True, "settings": settings}
+
+
+@app.post("/api/ollama/test")
+async def test_ollama(x_winda_pin: str | None = Header(default=None)) -> dict[str, Any]:
+    _authorize(x_winda_pin)
+    settings = ollama_agent.get_settings()
+    try:
+        response = await run_in_threadpool(ollama_agent._client.get, f"{settings['base_url']}/api/tags")
+        response.raise_for_status()
+        payload = response.json()
+        models = [item.get("name", "") for item in payload.get("models", []) if isinstance(item, dict)]
+        return {"ok": True, "model_found": settings["model"] in models, "models": models[:100]}
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Не удалось проверить подключение: {exc}") from exc
+
+
+def _sanitize_user_error(message: str) -> str:
+    """Hide internal provider/model identifiers from user-facing errors."""
+    message = re.sub(
+        r"\bgemma[\w:.-]*",
+        "выбранная модель",
+        message,
+        flags=re.IGNORECASE,
+    )
+    return re.sub(
+        r"Google AI Mode|google_ai_mode|(?:www\.)?google\.com|\bGoogle\b",
+        "внешний источник",
+        message,
+        flags=re.IGNORECASE,
+    )
 
 
 @app.post("/api/chat")
@@ -667,7 +888,8 @@ async def chat(
     try:
         return await run_in_threadpool(ollama_agent.process, prompt, payload.history)
     except RuntimeError as exc:
-        raise HTTPException(status_code=503, detail=str(exc)) from exc
+        detail = _sanitize_user_error(str(exc))
+        raise HTTPException(status_code=503, detail=detail) from exc
 
 
 @app.post("/api/chat/stream")
@@ -687,7 +909,8 @@ async def chat_stream(
             result = ollama_agent.process(prompt, payload.history, on_event=events.put)
             events.put({"type": "result", "data": result})
         except RuntimeError as exc:
-            events.put({"type": "error", "detail": str(exc)})
+            detail = _sanitize_user_error(str(exc))
+            events.put({"type": "error", "detail": detail})
         except Exception:
             events.put({
                 "type": "error",
@@ -718,8 +941,17 @@ _PAGE = r"""<!doctype html>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#111827;color:#e5e7eb;font:16px system-ui,sans-serif}
 main{max-width:850px;margin:auto;min-height:100dvh;display:flex;flex-direction:column;padding:18px}
-header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #374151;padding:8px 0 16px}
+header{display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid #374151;padding:8px 0 16px;gap:12px}
 h1{font-size:22px;margin:0}.muted{color:#9ca3af;font-size:13px}
+.head-actions{display:flex;align-items:center;gap:12px}.settings-button{padding:9px 13px;background:#374151;font-size:13px}
+#settings[hidden]{display:none!important}.settings-backdrop{position:fixed;inset:0;background:#0009;z-index:10;display:flex;justify-content:center;align-items:center;padding:16px}
+.settings-panel{width:min(760px,100%);max-height:92dvh;overflow:auto;background:#172033;border:1px solid #475569;border-radius:16px;padding:20px;box-shadow:0 20px 70px #0009}
+.settings-panel h2{margin:0 0 16px}.settings-panel h3{font-size:15px;margin:18px 0 8px;color:#bfdbfe}
+.settings-grid{display:grid;grid-template-columns:1fr 1fr;gap:10px}.settings-field{display:flex;flex-direction:column;gap:5px;min-width:0}.settings-field.full{grid-column:1/-1}
+.settings-field label{font-size:12px;color:#cbd5e1}.settings-field input,.settings-field textarea{width:100%;min-width:0;letter-spacing:normal;font:14px system-ui;padding:9px;border-radius:8px}
+.settings-field textarea{min-height:180px;max-height:40dvh;resize:vertical}.settings-actions{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}.settings-actions button{padding:10px 14px}.settings-actions .secondary{background:#374151}
+.settings-note{font-size:12px;color:#9ca3af;line-height:1.4}
+@media(max-width:560px){.settings-grid{grid-template-columns:1fr}.settings-field.full{grid-column:auto}.head-actions{gap:6px}.head-actions #state{display:none}.settings-panel{padding:14px}}
 #messages{flex:1;padding:22px 0;display:flex;flex-direction:column;gap:16px}
 .msg{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.55;padding:14px 16px;border-radius:14px;max-width:100%}
 .user{align-self:flex-end;background:#263449;max-width:90%}.assistant{background:#1f2937}
@@ -730,14 +962,49 @@ button:disabled{opacity:.5}#login{margin:auto;max-width:360px;width:100%;display
 #error{color:#fca5a5;white-space:pre-wrap}.images{display:flex;flex-direction:column;align-items:flex-start;gap:12px;margin-top:12px}.images img{display:block;width:auto;height:auto;max-width:100%;max-height:none;object-fit:contain;border-radius:8px}.links{display:flex;flex-direction:column;gap:7px;margin-top:12px}.links a{color:#93c5fd;overflow-wrap:anywhere}.thinking{display:inline-flex;align-items:center;gap:9px;color:#9ca3af;font-size:13px;white-space:normal}.thinking-dots{display:inline-flex;align-items:center;gap:4px;height:16px}.thinking-dots i{display:block;width:5px;height:5px;border-radius:50%;background:#93c5fd;animation:winda-pulse 1.1s ease-in-out infinite}.thinking-dots i:nth-child(2){animation-delay:.16s}.thinking-dots i:nth-child(3){animation-delay:.32s}@keyframes winda-pulse{0%,60%,100%{opacity:.3;transform:translateY(0)}30%{opacity:1;transform:translateY(-4px)}}@media(prefers-reduced-motion:reduce){.thinking-dots i{animation:none;opacity:.8}}
 @media(max-width:560px){main{padding:12px}form{position:sticky;bottom:0;background:#111827}button{padding:0 14px}}
 </style></head><body><main>
-<header><h1>Winda</h1><span class="muted" id="state">LAN · Gemma + Google</span></header>
+<header><h1>Winda</h1><div class="head-actions"><span class="muted" id="state">LAN · Winda</span><button class="settings-button" id="openSettings" type="button">Настройки</button></div></header>
 <section id="login"><p>Введите PIN доступа Winda</p><input id="pin" type="password" inputmode="numeric" maxlength="8" placeholder="8 цифр"><button id="loginBtn">Подключиться</button><div id="error"></div></section>
-<section id="chat" hidden><div id="messages"><p class="muted">Напишите сообщение — Gemma обработает его и при необходимости обратится к Google AI Mode.</p></div>
+<section id="chat" hidden><div id="messages"><p class="muted">Напишите сообщение — Winda подготовит ответ и при необходимости выполнит внешний запрос.</p></div>
 <form id="form"><textarea id="prompt" placeholder="Спросите что-нибудь…" required></textarea><button id="send">Отправить</button></form><div id="error2"></div></section>
+<section id="settings" hidden><div class="settings-backdrop"><div class="settings-panel" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
+<h2 id="settingsTitle">Настройки Winda</h2>
+<div class="settings-grid">
+<div class="settings-field"><label for="ollamaUrl">Адрес сервера</label><input id="ollamaUrl" type="url"></div>
+<div class="settings-field"><label for="ollamaModel">Модель</label><input id="ollamaModel"></div>
+<div class="settings-field full"><label for="systemPrompt">Системный промпт Winda</label><textarea id="systemPrompt" spellcheck="false"></textarea></div>
+</div>
+<h3>Контекст и история</h3>
+<div class="settings-grid">
+<div class="settings-field"><label for="numCtx">Контекст (токены), максимум 131072</label><input id="numCtx" type="number" min="4096" max="131072" step="1024"></div>
+<div class="settings-field"><label for="historyMessages">Количество прошлых сообщений (2–40)</label><input id="historyMessages" type="number" min="2" max="40"></div>
+<div class="settings-field"><label for="historyChars">Символов на сообщение (1000–32000)</label><input id="historyChars" type="number" min="1000" max="32000" step="1000"></div>
+<div class="settings-field"><label for="numPredict">Максимум генерируемых токенов</label><input id="numPredict" type="number" min="64" max="32768" step="64"></div>
+</div>
+<h3>Параметры генерации</h3>
+<div class="settings-grid">
+<div class="settings-field"><label for="temperature">Temperature (0–2)</label><input id="temperature" type="number" min="0" max="2" step="0.05"></div>
+<div class="settings-field"><label for="topP">Top P (0–1)</label><input id="topP" type="number" min="0" max="1" step="0.05"></div>
+<div class="settings-field"><label for="topK">Top K (1–200)</label><input id="topK" type="number" min="1" max="200"></div>
+<div class="settings-field"><label for="repeatPenalty">Repeat penalty (0.5–2)</label><input id="repeatPenalty" type="number" min="0.5" max="2" step="0.05"></div>
+<div class="settings-field"><label for="seed">Seed (-1 = случайный)</label><input id="seed" type="number" min="-1" max="2147483647"></div>
+<div class="settings-field"><label for="keepAlive">Удерживать модель в памяти</label><input id="keepAlive" placeholder="10m"></div>
+<div class="settings-field"><label for="timeoutSeconds">Таймаут, секунд (30–600)</label><input id="timeoutSeconds" type="number" min="30" max="600"></div>
+<div class="settings-field full"><label for="extraOptions">Дополнительные параметры Ollama (JSON)</label><textarea id="extraOptions" spellcheck="false" placeholder='{"num_batch": 512, "num_thread": 8}'></textarea></div>
+</div>
+<p class="settings-note">Контекст 131072 — максимальное окно выбранной модели, но фактически доступный размер зависит от оперативной/видеопамяти. Большой контекст может замедлить ответы или вызвать выгрузку части модели в RAM. Настройки сохраняются в профиле Winda и применяются к следующим запросам. Параметр think всегда выключен.</p>
+<div class="settings-actions"><button id="saveSettings" type="button">Сохранить</button><button id="testOllama" class="secondary" type="button">Проверить соединение</button><button id="closeSettings" class="secondary" type="button">Закрыть</button><span id="settingsMessage" class="settings-note" role="status"></span></div>
+</div></div></section>
 </main><script>
 const $=id=>document.getElementById(id);let pin=sessionStorage.getItem("winda-pin")||"";let history=[];
 function showChat(){ $("login").hidden=true;$("chat").hidden=false; }
 if(pin)showChat();
+const settingIds={base_url:"ollamaUrl",model:"ollamaModel",system_prompt:"systemPrompt",num_ctx:"numCtx",history_messages:"historyMessages",history_chars:"historyChars",num_predict:"numPredict",temperature:"temperature",top_p:"topP",top_k:"topK",repeat_penalty:"repeatPenalty",seed:"seed",keep_alive:"keepAlive",timeout_seconds:"timeoutSeconds",extra_options:"extraOptions"};
+async function settingsRequest(path,method="GET",body){let r=await fetch(path,{method,headers:{"Content-Type":"application/json","X-Winda-Pin":pin},...(body?{body:JSON.stringify(body)}:{})});let data=await r.json();if(!r.ok)throw Error(data.detail||"Не удалось выполнить запрос");return data}
+async function openSettings(){$("settings").hidden=false;$("settingsMessage").textContent="Загрузка…";try{let s=await settingsRequest("/api/settings");for(let [key,id] of Object.entries(settingIds))$(id).value=key==="extra_options"?JSON.stringify(s[key]||{},null,2):(s[key]??"");$("settingsMessage").textContent="";}catch(e){$("settingsMessage").textContent=e.message}}
+$("openSettings").onclick=openSettings;$("closeSettings").onclick=()=>$("settings").hidden=true;
+$("settings").addEventListener("click",e=>{if(e.target.classList.contains("settings-backdrop"))$("settings").hidden=true});
+$("saveSettings").onclick=async()=>{try{let s={};for(let [key,id] of Object.entries(settingIds)){let el=$(id);let value=key==="extra_options"?JSON.parse(el.value||"{}"):(el.type==="number"?Number(el.value):el.value);s[key]=value;}await settingsRequest("/api/settings","PUT",s);$("settingsMessage").textContent="Сохранено. Новые параметры применены.";}catch(e){$("settingsMessage").textContent=e.message}};
+$("testOllama").onclick=async()=>{try{let result=await settingsRequest("/api/ollama/test","POST",{});$("settingsMessage").textContent=result.model_found?"Соединение есть, модель найдена.":"Соединение есть, но модель не найдена. Установите её через Ollama.";}catch(e){$("settingsMessage").textContent=e.message}};
 $("loginBtn").onclick=async()=>{try{let r=await fetch("/api/login",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({pin:$("pin").value})});if(!r.ok)throw Error("Неверный PIN");pin=$("pin").value;sessionStorage.setItem("winda-pin",pin);showChat();}catch(e){$("error").textContent=e.message}};
 $("form").onsubmit=async e=>{
   e.preventDefault();
@@ -757,7 +1024,7 @@ $("form").onsubmit=async e=>{
   thinking.className="thinking";
   thinking.setAttribute("role","status");
   thinking.setAttribute("aria-live","polite");
-  thinking.innerHTML='<span class="thinking-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>Gemma анализирует запрос…</span>';
+  thinking.innerHTML='<span class="thinking-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>Winda обрабатывает запрос…</span>';
   let answerText=document.createElement("div");
   a.append(thinking,answerText);
   $("messages").append(a);
@@ -766,7 +1033,7 @@ $("form").onsubmit=async e=>{
     let r=await fetch("/api/chat/stream",{
       method:"POST",
       headers:{"Content-Type":"application/json","X-Winda-Pin":pin},
-      body:JSON.stringify({prompt:q,history:history.slice(-8)})
+      body:JSON.stringify({prompt:q,history:history.slice(-40)})
     });
     if(!r.ok){
       let body=await r.text();
@@ -805,10 +1072,10 @@ $("form").onsubmit=async e=>{
       if(done)break;
     }
     if(pending.trim())handleLine(pending);
-    if(!result)throw Error("Поток завершился без итогового ответа Gemma.");
+    if(!result)throw Error("Поток завершился без итогового ответа Winda.");
     answerText.textContent=result.answer||"Пустой ответ";
     history.push({role:"user",content:q},{role:"assistant",content:result.answer||""});
-    history=history.slice(-8);
+    history=history.slice(-40);
     if(result.images?.length){
       let wrap=document.createElement("div");
       wrap.className="images";
@@ -856,7 +1123,7 @@ def main() -> int:
     import argparse
     import uvicorn
 
-    parser = argparse.ArgumentParser(description="Winda LAN Google AI Mode bridge")
+    parser = argparse.ArgumentParser(description="Winda LAN assistant")
     parser.add_argument("--host", default="0.0.0.0")
     parser.add_argument("--port", type=int, default=PORT)
     parser.add_argument("--cdp-url", default=CDP_URL)
