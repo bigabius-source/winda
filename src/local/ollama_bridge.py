@@ -363,13 +363,14 @@ class OllamaBridge:
 
         # One model pass without Google, or a bounded tool loop followed by a final pass.
         for _ in range(self.max_tool_calls + 2):
+            # Buffer model tokens until the turn is known to be final. Gemma may
+            # stream a preamble before issuing a tool call; never show that draft as
+            # the answer and then retract it from the chat.
+            delta_chunks: list[str] = []
             message = self._chat(
                 messages,
                 tools_enabled=tool_call_count < self.max_tool_calls,
-                on_delta=(
-                    (lambda delta: on_event({"type": "delta", "content": delta}))
-                    if on_event else None
-                ),
+                on_delta=delta_chunks.append if on_event else None,
             )
             calls = message.get("tool_calls") or []
             if not isinstance(calls, list):
@@ -405,6 +406,11 @@ class OllamaBridge:
                 answer = str(message.get("content") or "").strip()
                 if not answer:
                     raise RuntimeError("Winda не сформировала окончательный ответ.")
+                if on_event:
+                    # A non-streaming retry may return a complete answer without
+                    # invoking the token callback, so fall back to the full text.
+                    for chunk in delta_chunks or [answer]:
+                        on_event({"type": "delta", "content": chunk})
                 return {
                     "answer": answer,
                     "links": links,
@@ -414,7 +420,6 @@ class OllamaBridge:
 
             # Discard any pre-tool narration; only the post-tool Gemma answer is final.
             if on_event:
-                on_event({"type": "reset"})
                 on_event({"type": "status", "message": "Winda выполняет запрос…"})
             # Preserve the assistant tool-call message exactly as Ollama returned it.
             messages.append(message)
