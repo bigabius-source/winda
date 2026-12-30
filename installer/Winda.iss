@@ -2,7 +2,7 @@
 #define DistDir AddBackslash(SourcePath) + "..\dist"
 #define AppVersion GetEnv("LOCAL2_BUILD_VERSION")
 #if AppVersion == ""
-  #define AppVersion "0.3.8"
+  #define AppVersion "0.4.0"
 #endif
 
 [Setup]

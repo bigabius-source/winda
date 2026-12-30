@@ -26,7 +26,7 @@ jobs:
       - name: Install project, test, and freezer dependencies
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev,legacy]" pyinstaller
+          python -m pip install -e ".[dev,legacy]"
 
       - name: Run Windows test suite
         run: python -m pytest -q
@@ -34,11 +34,17 @@ jobs:
       - name: Run critical Ruff checks
         run: python -m ruff check --select F821,F822,F823,F811 src tests scripts/windows
 
+      - name: Create isolated Windows build environment
+        run: |
+          python -m venv .venv-build
+          ./.venv-build/Scripts/python.exe -m pip install --upgrade pip
+          ./.venv-build/Scripts/python.exe -m pip install -e . pyinstaller
+
       - name: Build frozen Winda application
-        run: python -m PyInstaller --clean --noconfirm --distpath dist/app --workpath build/app scripts/windows/WindaApp.spec
+        run: ./.venv-build/Scripts/python.exe -m PyInstaller --clean --noconfirm --distpath dist/app --workpath build/app scripts/windows/WindaApp.spec
 
       - name: Build self-updating Winda launcher
-        run: python -m PyInstaller --clean --noconfirm --onefile --name Winda --distpath dist/launcher --workpath build/launcher scripts/windows/launcher.py
+        run: ./.venv-build/Scripts/python.exe -m PyInstaller --clean --noconfirm --onefile --name Winda --distpath dist/launcher --workpath build/launcher scripts/windows/launcher.py
 
       - name: Verify Windows executables
         shell: pwsh
@@ -56,8 +62,18 @@ jobs:
           New-Item -ItemType Directory -Force dist | Out-Null
           Copy-Item "dist/launcher/Winda.exe" "dist/Winda.exe"
           Copy-Item "dist/app/WindaApp" "dist/WindaApp" -Recurse
-          @{ version = "0.3.8" } | ConvertTo-Json | Set-Content -Encoding utf8 "dist/active.json"
-          $env:LOCAL2_BUILD_VERSION = "0.3.8"
+          $version = python -c "import tomllib; print(tomllib.load(open('pyproject.toml', 'rb'))['project']['version'])"
+          @{ version = $version } | ConvertTo-Json | Set-Content -Encoding utf8 "dist/active.json"
+          $env:LOCAL2_BUILD_VERSION = $version
           & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "installer\Winda.iss"
           if ($LASTEXITCODE -ne 0) { throw "Inno Setup compilation failed" }
           if (!(Test-Path "dist/installer/Winda-Setup.exe")) { throw "Winda installer was not produced" }
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v4
+        with:
+          name: Winda-Setup
+          path: dist/installer/Winda-Setup.exe
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 14

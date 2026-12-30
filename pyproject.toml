@@ -14,6 +14,7 @@ dependencies = [
     "uvicorn>=0.42.0",
     "playwright>=1.66.0",
     "pydantic>=2.12.5",
+    "httpx>=0.28.1",
 ]
 
 [project.optional-dependencies]
@@ -23,7 +24,6 @@ legacy = [
     "pyzmq>=27.1.0",
     "PySide6>=6.11.0",
     "PyYAML>=6.0.3",
-    "httpx>=0.28.1",
     "python-multipart>=0.0.9",
     "beautifulsoup4>=4.14.3",
     "chromadb>=0.6.0",
