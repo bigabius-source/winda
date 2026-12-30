@@ -967,7 +967,7 @@ form{display:flex;gap:10px;padding:12px 0 8px}textarea{flex:1;resize:vertical;mi
 button{border:0;border-radius:12px;background:#2563eb;color:white;padding:0 20px;font:inherit;font-weight:600;cursor:pointer}
 button:disabled{opacity:.5}#login{margin:auto;max-width:360px;width:100%;display:flex;flex-direction:column;gap:12px}
 #login[hidden],#chat[hidden]{display:none!important}input{padding:14px;border-radius:10px;border:1px solid #4b5563;background:#1f2937;color:white;font-size:18px;letter-spacing:4px}
-#error{color:#fca5a5;white-space:pre-wrap}.images{display:flex;flex-direction:column;align-items:flex-start;gap:12px;margin-top:12px}.images img{display:block;width:auto;height:auto;max-width:100%;max-height:none;object-fit:contain;border-radius:8px}.links{display:flex;flex-direction:column;gap:7px;margin-top:12px}.links a{color:#93c5fd;overflow-wrap:anywhere}.thinking{display:inline-flex;align-items:center;gap:9px;color:#9ca3af;font-size:13px;white-space:normal}.thinking-dots{display:inline-flex;align-items:center;gap:4px;height:16px}.thinking-dots i{display:block;width:5px;height:5px;border-radius:50%;background:#93c5fd;animation:winda-pulse 1.1s ease-in-out infinite}.thinking-dots i:nth-child(2){animation-delay:.16s}.thinking-dots i:nth-child(3){animation-delay:.32s}@keyframes winda-pulse{0%,60%,100%{opacity:.3;transform:translateY(0)}30%{opacity:1;transform:translateY(-4px)}}@media(prefers-reduced-motion:reduce){.thinking-dots i{animation:none;opacity:.8}}
+#error{color:#fca5a5;white-space:pre-wrap}.images{display:flex;flex-direction:column;align-items:flex-start;gap:12px;margin-top:12px}.images img{display:block;width:auto;height:auto;max-width:100%;max-height:none;object-fit:contain;border-radius:8px}.image-item{display:flex;flex-direction:column;align-items:flex-start;gap:8px;max-width:100%}.image-actions{display:flex;gap:8px;flex-wrap:wrap}.image-action{display:inline-flex;align-items:center;padding:7px 12px;border-radius:8px;background:#374151;color:#bfdbfe;text-decoration:none;font-size:13px;font-weight:600}.image-action:hover{background:#475569}.links{display:flex;flex-direction:column;gap:7px;margin-top:12px}.links a{color:#93c5fd;overflow-wrap:anywhere}.thinking{display:inline-flex;align-items:center;gap:9px;color:#9ca3af;font-size:13px;white-space:normal}.thinking-dots{display:inline-flex;align-items:center;gap:4px;height:16px}.thinking-dots i{display:block;width:5px;height:5px;border-radius:50%;background:#93c5fd;animation:winda-pulse 1.1s ease-in-out infinite}.thinking-dots i:nth-child(2){animation-delay:.16s}.thinking-dots i:nth-child(3){animation-delay:.32s}@keyframes winda-pulse{0%,60%,100%{opacity:.3;transform:translateY(0)}30%{opacity:1;transform:translateY(-4px)}}@media(prefers-reduced-motion:reduce){.thinking-dots i{animation:none;opacity:.8}}
 @media(max-width:560px){main{padding:12px}form{position:sticky;bottom:0;background:#111827}button{padding:0 14px}}
 </style></head><body><main>
 <header><h1>Winda</h1><div class="head-actions"><span class="muted" id="state">LAN · Winda</span><button class="settings-button" id="openSettings" type="button">Настройки</button></div></header>
@@ -1087,13 +1087,36 @@ $("form").onsubmit=async e=>{
     if(result.images?.length){
       let wrap=document.createElement("div");
       wrap.className="images";
-      for(let im of result.images){
+      for(let [index,im] of result.images.entries()){
+        const source=typeof im.src==="string"?im.src.trim():"";
+        if(!/^(?:data:image\/(?:png|jpe?g|webp|gif|avif);base64,|https?:\/\/)/i.test(source))continue;
+        const item=document.createElement("div");
+        item.className="image-item";
         let el=document.createElement("img");
-        el.src=im.src;
-        el.alt=im.alt;
-        wrap.append(el);
+        el.src=source;
+        el.alt=im.alt||"Изображение";
+        item.append(el);
+        const actions=document.createElement("div");
+        actions.className="image-actions";
+        const mime=source.match(/^data:(image\/[a-z0-9.+-]+);base64,/i)?.[1]||"image/png";
+        const extension=mime.split("/")[1].split("+")[0].replace("jpeg","jpg");
+        const download=document.createElement("a");
+        download.className="image-action";
+        download.href=source;
+        download.download="winda-image-"+(index+1)+"."+extension;
+        download.textContent="Скачать";
+        actions.append(download);
+        const open=document.createElement("a");
+        open.className="image-action";
+        open.href=source;
+        open.target="_blank";
+        open.rel="noopener noreferrer";
+        open.textContent="Открыть";
+        actions.append(open);
+        item.append(actions);
+        wrap.append(item);
       }
-      a.append(wrap);
+      if(wrap.childElementCount) a.append(wrap);
     }
     if(result.links?.length){
       let links=document.createElement("div");
