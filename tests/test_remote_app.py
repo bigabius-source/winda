@@ -76,6 +76,7 @@ def test_chat_page_shows_animated_thinking_indicator():
     assert '.thinking-dots i' in remote_app._PAGE
     assert '@keyframes winda-pulse' in remote_app._PAGE
     assert 'Winda думает…' in remote_app._PAGE
+    assert 'Winda формирует ответ…' not in remote_app._PAGE
     assert 'Ответ Winda' in remote_app._PAGE
     assert 'answerLabel.hidden=false' in remote_app._PAGE
     assert 'thinking.setAttribute("role","status")' in remote_app._PAGE
