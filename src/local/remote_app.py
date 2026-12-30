@@ -967,7 +967,7 @@ form{display:flex;gap:10px;padding:12px 0 8px}textarea{flex:1;resize:vertical;mi
 button{border:0;border-radius:12px;background:#2563eb;color:white;padding:0 20px;font:inherit;font-weight:600;cursor:pointer}
 button:disabled{opacity:.5}#login{margin:auto;max-width:360px;width:100%;display:flex;flex-direction:column;gap:12px}
 #login[hidden],#chat[hidden]{display:none!important}input{padding:14px;border-radius:10px;border:1px solid #4b5563;background:#1f2937;color:white;font-size:18px;letter-spacing:4px}
-#error{color:#fca5a5;white-space:pre-wrap}.images{display:flex;flex-direction:column;align-items:flex-start;gap:12px;margin-top:12px}.images img{display:block;width:auto;height:auto;max-width:100%;max-height:none;object-fit:contain;border-radius:8px}.links{display:flex;flex-direction:column;gap:7px;margin-top:12px}.links a{color:#93c5fd;overflow-wrap:anywhere}.thinking{display:inline-flex;align-items:center;gap:9px;color:#9ca3af;font-size:13px;white-space:normal}.thinking-dots{display:inline-flex;align-items:center;gap:4px;height:16px}.thinking-dots i{display:block;width:5px;height:5px;border-radius:50%;background:#93c5fd;animation:winda-pulse 1.1s ease-in-out infinite}.thinking-dots i:nth-child(2){animation-delay:.16s}.thinking-dots i:nth-child(3){animation-delay:.32s}@keyframes winda-pulse{0%,60%,100%{opacity:.3;transform:translateY(0)}30%{opacity:1;transform:translateY(-4px)}}@media(prefers-reduced-motion:reduce){.thinking-dots i{animation:none;opacity:.8}}
+#error{color:#fca5a5;white-space:pre-wrap}.images{display:flex;flex-direction:column;align-items:flex-start;gap:12px;margin-top:12px}.images img{display:block;width:auto;height:auto;max-width:100%;max-height:none;object-fit:contain;border-radius:8px}.links{display:flex;flex-direction:column;gap:7px;margin-top:12px}.links a{color:#93c5fd;overflow-wrap:anywhere}
 @media(max-width:560px){main{padding:12px}form{position:sticky;bottom:0;background:#111827}button{padding:0 14px}}
 </style></head><body><main>
 <header><h1>Winda</h1><div class="head-actions"><span class="muted" id="state">LAN · Winda</span><button class="settings-button" id="openSettings" type="button">Настройки</button></div></header>
@@ -1028,13 +1028,8 @@ $("form").onsubmit=async e=>{
   $("prompt").value="";
   let a=document.createElement("div");
   a.className="msg assistant";
-  let thinking=document.createElement("span");
-  thinking.className="thinking";
-  thinking.setAttribute("role","status");
-  thinking.setAttribute("aria-live","polite");
-  thinking.innerHTML='<span class="thinking-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>Winda обрабатывает запрос…</span>';
   let answerText=document.createElement("div");
-  a.append(thinking,answerText);
+  a.append(answerText);
   $("messages").append(a);
   a.scrollIntoView({behavior:"smooth"});
   try{
@@ -1057,13 +1052,7 @@ $("form").onsubmit=async e=>{
     const handleLine=line=>{
       if(!line.trim())return;
       let event=JSON.parse(line);
-      if(event.type==="status"){
-        thinking.lastElementChild.textContent=event.message;
-      }else if(event.type==="reset"){
-        answerText.textContent="";
-        thinking.hidden=false;
-      }else if(event.type==="delta"){
-        thinking.hidden=true;
+      if(event.type==="delta"){
         answerText.textContent+=event.content;
       }else if(event.type==="result"){
         result=event.data;
